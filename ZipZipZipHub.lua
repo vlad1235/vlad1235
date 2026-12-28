@@ -767,6 +767,8 @@ end
 local function syncConfigValues()
     config.autoTarget = autoTargetToggle and autoTargetToggle.Get() or false
     config.recoveryMonitor = recoveryToggle and recoveryToggle.Get() or false
+    config.autoApproach = movementAutoApproachToggle and movementAutoApproachToggle.Get() or false
+    config.antiStuck = movementAntiStuckToggle and movementAntiStuckToggle.Get() or false
     config.rotationSpeed = getRotationValue and getRotationValue() or rotationSpeed
     config.targetRange = getRangeValue and getRangeValue() or targetRange
     config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
@@ -785,6 +787,8 @@ configAction(configPage, "Load settings", "Read the saved configuration. Toggles
     if ok then
         if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
         if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
+        if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
+        if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
         configStatusLabel.Text = "Loaded. Slider values apply after reload."
         configStatusLabel.TextColor3 = C.green
     else
@@ -795,9 +799,12 @@ end)
 
 configAction(configPage, "Reset settings", "Restore default values and switch off active options.", "RESET", function()
     config.autoTarget = false; config.recoveryMonitor = false
+    config.autoApproach = false; config.antiStuck = false
     config.rotationSpeed = 14; config.targetRange = 500; config.autoLoad = true
     if autoTargetToggle then autoTargetToggle.Set(false) end
     if recoveryToggle then recoveryToggle.Set(false) end
+    if movementAutoApproachToggle then movementAutoApproachToggle.Set(false) end
+    if movementAntiStuckToggle then movementAntiStuckToggle.Set(false) end
     local saved, saveMessage = saveConfigFile()
     configStatusLabel.Text = saved and "Defaults restored and saved." or "Defaults restored in memory; " .. saveMessage
     configStatusLabel.TextColor3 = C.amber
