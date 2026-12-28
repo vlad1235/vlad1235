@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.3
+    ZIP ZIP ZIP HUB v2.4
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -653,28 +653,9 @@ local contentFrame = create("Frame", {
 corner(contentFrame, 12)
 outline(contentFrame, C.green, 1, 0.62)
 
--- v2.0: fail-safe head-only companion. If ViewportFrame is unsupported,
--- the menu still loads and the dialogue panel falls back to a simple portrait.
-local helperPanel, helperLine, helperMouth, portraitWorld, portraitCamera, portraitFallback
-local function helperTalk(message, speaking)
-    if helperLine and helperLine.Parent then helperLine.Text = message end
-    if helperMouth and helperMouth.Parent then
-        helperMouth.Text = speaking and "ᴗ" or "﹏"
-        if speaking then
-            task.spawn(function()
-                for _ = 1, 4 do
-                    if not helperMouth or not helperMouth.Parent then return end
-                    helperMouth.Text = "ᴗ"
-                    task.wait(0.13)
-                    if not helperMouth or not helperMouth.Parent then return end
-                    helperMouth.Text = "◡"
-                    task.wait(0.13)
-                end
-                if helperMouth and helperMouth.Parent then helperMouth.Text = "﹏" end
-            end)
-        end
-    end
-end
+-- v2.4: silent companion. The portrait keeps its idle blink animation,
+-- while its caption stays fixed and it never reacts with speech bubbles.
+local helperPanel, helperLine, portraitWorld, portraitCamera, portraitFallback
 
 local function buildHeadPortrait(character)
     if not portraitWorld or not portraitCamera then return end
@@ -772,17 +753,6 @@ local function buildHeadPortrait(character)
     end
 end
 
-local helperPhrases = {
-    Combat = "Боевой раздел! Здесь находятся настройки отслеживания целей и ESP.",
-    ["God Mode"] = "Здесь можно следить за состоянием персонажа. Серверные ограничения я не обхожу.",
-    Movement = "Раздел движения. Новые функции добавим, когда проверим их безопасность.",
-    Farm = "Автоматизация пока ожидает проверки игровых механик.",
-    Objects = "Здесь собраны взаимодействия с объектами. Неизвестные команды не отправляем.",
-    Visuals = "Визуальные настройки! Изумрудная тема — моя любимая.",
-    Settings = "Настройки хаба. Здесь можно посмотреть информацию и параметры интерфейса.",
-    Config = "Вкладка конфигурации: сохраняй и загружай свои настройки."
-}
-
 local companionOk, companionError = pcall(function()
     helperPanel = create("Frame", {
         Name = "CompanionPanel",
@@ -836,11 +806,6 @@ local companionOk, companionError = pcall(function()
     portraitCamera.Parent = portrait
     portrait.CurrentCamera = portraitCamera
 
-    helperMouth = text(portrait, "﹏", 13, UDim2.new(0.5, -8, 1, -19), C.green, Enum.Font.GothamBlack)
-    helperMouth.Size = UDim2.fromOffset(16, 16)
-    helperMouth.TextXAlignment = Enum.TextXAlignment.Center
-    helperMouth.ZIndex = 12
-
     local blink = create("Frame", {
         Name = "BlinkOverlay",
         Position = UDim2.new(0.5, -19, 0.43, -2),
@@ -863,10 +828,10 @@ local companionOk, companionError = pcall(function()
         end
     end)
 
-    local helperName = text(helperPanel, "ZIP COMPANION  /  ONLINE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
+    local helperName = text(helperPanel, "ZIP COMPANION  /  QUIET MODE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
     helperName.Size = UDim2.new(1, -90, 0, 15)
     helperName.ZIndex = 10
-    helperLine = text(helperPanel, "Привет! Я рядом, если понадобится помощь ♡", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
+    helperLine = text(helperPanel, "Тихий режим • наблюдаю за боем", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
     helperLine.Size = UDim2.new(1, -92, 0, 38)
     helperLine.TextWrapped = true
     helperLine.TextYAlignment = Enum.TextYAlignment.Top
@@ -885,9 +850,9 @@ if not companionOk then
     }, contentFrame)
     corner(helperPanel, 11)
     outline(helperPanel, C.green, 1, 0.28)
-    helperMouth = text(helperPanel, "♡", 28, UDim2.fromOffset(10, 12), C.green, Enum.Font.GothamBlack)
-    helperMouth.Size = UDim2.fromOffset(55, 48)
-    helperLine = text(helperPanel, "ZIP COMPANION  •  Я рядом!", 11, UDim2.fromOffset(80, 19), C.white, Enum.Font.GothamMedium)
+    local fallbackMark = text(helperPanel, "♡", 28, UDim2.fromOffset(10, 12), C.green, Enum.Font.GothamBlack)
+    fallbackMark.Size = UDim2.fromOffset(55, 48)
+    helperLine = text(helperPanel, "ТИХИЙ РЕЖИМ  •  ONLINE", 11, UDim2.fromOffset(80, 19), C.white, Enum.Font.GothamMedium)
     helperLine.Size = UDim2.new(1, -90, 0, 40)
     helperLine.TextWrapped = true
 end
@@ -979,7 +944,6 @@ local function toggle(page, name, description, callback)
     end
     button.MouseButton1Click:Connect(function()
         set(not enabled)
-        helperTalk(name .. (enabled and " — включено! ♡" or " — выключено."), true)
     end)
     return {Set = set, Get = function() return enabled end}
 end
@@ -1029,7 +993,6 @@ local function slider(page, name, minValue, maxValue, initial, callback)
         knob.Position = UDim2.new(alpha, 0, 0.5, 0)
         frame:FindFirstChildWhichIsA("TextLabel").Text = name .. "  |  " .. tostring(value)
         if callback then callback(value) end
-        helperTalk(name .. ": " .. tostring(value) .. ". Настройка обновлена.", true)
     end
     knob.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true end
@@ -1111,7 +1074,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.3 — Target Lock + Anti-Stuck", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.4 — Silent Companion", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
 
@@ -1201,7 +1164,6 @@ local tabs = {
     {"Config", "CONFIG"}
 }
 local function selectTab(name)
-    helperTalk(helperPhrases[name] or "Раздел открыт. Осматривайся, я здесь ♡", true)
     for tabName, page in pairs(pages) do page.Visible = tabName == name end
     for tabName, button in pairs(tabButtons) do
         local selected = tabName == name
@@ -1243,7 +1205,6 @@ for index, data in ipairs(tabs) do
     button.MouseButton1Click:Connect(function() selectTab(name) end)
 end
 selectTab("Combat")
-helperTalk("Привет! Я твоя помощница в Zip Zip Zip Hub. Выбирай вкладку — я всё подскажу ♡", true)
 if config.autoLoad then
     -- Find the newly-created movement controls by their callback-backed setters.
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
@@ -1351,7 +1312,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.3 loaded")
+print("[ZIP ZIP ZIP HUB] v2.4 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Safe Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
-print("[ZIP ZIP ZIP HUB] Head-only companion initialized")
+print("[ZIP ZIP ZIP HUB] Silent companion initialized")
