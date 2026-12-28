@@ -889,11 +889,11 @@ local helperToggleLines = {
     on = {"Готово! Включила.", "Принято. Работаю в фоне.", "Есть контакт! Функция активна."},
     off = {"Выключено. Даю функции отдохнуть.", "Окей, отключила. Ничего лишнего.", "Принято. Перевожу в режим сна."}
 }
-local function helperTalk(message, speaking, allowRare)
+local function helperTalk(message, speaking, allowRare, force)
     if not helperLine or not helperLine.Parent then return end
     local now = os.clock()
-    if now - helperLastSpeech < 0.7 then return end
-    if message == helperLastText and now - helperLastSpeech < 4 then return end
+    if not force and now - helperLastSpeech < 0.7 then return end
+    if not force and message == helperLastText and now - helperLastSpeech < 4 then return end
     helperLastSpeech = now
     helperLastText = message
     if allowRare ~= false and math.random(1, 100) <= 8 then
@@ -920,12 +920,6 @@ local function helperTalk(message, speaking, allowRare)
             helperMouth.Text = "﹏"
         end
     end)
-end
-
-local function helperRandomLine()
-    if math.random(1, 100) <= 12 then
-        helperTalk(helperRareLines[math.random(1, #helperRareLines)], true, false)
-    end
 end
 
 local pages, tabButtons = {}, {}
@@ -1244,7 +1238,6 @@ local tabs = {
 local function selectTab(name)
     local lines = helperTabLines[name]
     if lines then helperTalk(lines[math.random(1, #lines)], true) end
-    helperRandomLine()
     for tabName, page in pairs(pages) do page.Visible = tabName == name end
     for tabName, button in pairs(tabButtons) do
         local selected = tabName == name
@@ -1286,7 +1279,7 @@ for index, data in ipairs(tabs) do
     button.MouseButton1Click:Connect(function() selectTab(name) end)
 end
 selectTab("Combat")
-helperTalk("Привет! Я ZIP — твоя напарница. Кнопки нажимай смело, а я присмотрю за системой. ♡", true, false)
+helperTalk("Привет! Я ZIP — твоя напарница. Кнопки нажимай смело, а я присмотрю за системой. ♡", true, false, true)
 if config.autoLoad then
     -- Find the newly-created movement controls by their callback-backed setters.
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
