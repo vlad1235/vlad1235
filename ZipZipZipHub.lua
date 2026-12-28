@@ -68,7 +68,7 @@ local movementAutoApproachToggle
 local movementAntiStuckToggle
 local enemyESPToggle
 local autoLoadToggle
-local getRotationValue
+local getMarkerHeightValue
 local getRangeValue
 local configStatusLabel
 local minimized = false
@@ -229,7 +229,7 @@ local function updateTargetMarker(targetPart, targetHumanoid, distance)
         billboard.AlwaysOnTop = true
         billboard.LightInfluence = 0
         billboard.MaxDistance = math.max(targetRange + 50, 100)
-        billboard.Parent = gui
+        billboard.Parent = targetPart
         targetMarkerBillboard = billboard
 
         local label = Instance.new("TextLabel")
@@ -305,11 +305,6 @@ local function findTarget(character, root)
     return nearest
 end
 
-local function faceTarget(humanoid, root, target)
-    -- Tracking only: never rotates the character or writes camera properties.
-    if not target or not target.Parent then return end
-end
-
 local function stopTarget()
     targetEnabled = false
     disconnect(targetConnection)
@@ -342,7 +337,7 @@ local function startTarget()
         end
         local target = findTarget(character, root)
         if target then
-            faceTarget(hum, root, target)
+            -- Visual target lock only; movement and camera remain under player control.
             local targetModel = target:FindFirstAncestorOfClass("Model")
             local targetHumanoid = targetModel and targetModel:FindFirstChildOfClass("Humanoid")
             local distance = (target.Position - root.Position).Magnitude
@@ -1067,7 +1062,7 @@ autoTargetToggle = toggle(combat, "Target Lock", "Marks the nearest valid oppone
     if value then startTarget() else stopTarget() end
 end)
 section(combat, "TARGET OPTIONS")
-getRotationValue = slider(combat, "Marker height", 2, 12, config.targetMarkerHeight or 4, function(value)
+getMarkerHeightValue = slider(combat, "Marker height", 2, 12, config.targetMarkerHeight or 4, function(value)
     targetMarkerHeight = value
     config.targetMarkerHeight = value
     if targetMarkerBillboard then targetMarkerBillboard.StudsOffset = Vector3.new(0, value, 0) end
@@ -1144,7 +1139,7 @@ local function syncConfigValues()
     config.autoApproach = movementAutoApproachToggle and movementAutoApproachToggle.Get() or false
     config.antiStuck = movementAntiStuckToggle and movementAntiStuckToggle.Get() or false
     config.enemyESP = enemyESPToggle and enemyESPToggle.Get() or false
-    config.targetMarkerHeight = getRotationValue and getRotationValue() or targetMarkerHeight
+    config.targetMarkerHeight = getMarkerHeightValue and getMarkerHeightValue() or targetMarkerHeight
     config.targetRange = getRangeValue and getRangeValue() or targetRange
     config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
     config.deviceMode = deviceMode
