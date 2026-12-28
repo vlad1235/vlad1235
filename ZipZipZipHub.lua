@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v1.7
+    ZIP ZIP ZIP HUB v1.9
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false}
+local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, enemyESP = false}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -47,6 +47,10 @@ local approachEnabled = false
 local antiStuckEnabled = false
 local approachConnection
 local antiStuckConnection
+local espConnection
+local espEnabled = false
+local espHighlights = {}
+local espAccumulator = 0
 local approachAccumulator = 0
 local stuckTimer = 0
 local lastJumpAt = 0
@@ -58,6 +62,7 @@ local autoTargetToggle
 local recoveryToggle
 local movementAutoApproachToggle
 local movementAntiStuckToggle
+local enemyESPToggle
 local autoLoadToggle
 local getRotationValue
 local getRangeValue
@@ -82,13 +87,63 @@ local function disconnect(connection)
 end
 
 local function removeAlignment()
-    if align then pcall(function() align:Destroy() end) end
-    if attachment then pcall(function() attachment:Destroy() end) end
-    align, attachment = nil, nil
-    if currentHumanoid and currentHumanoid.Parent and savedAutoRotate ~= nil then
-        pcall(function() currentHumanoid.AutoRotate = savedAutoRotate end)
-    end
+    -- v1.9: no forced rotation or camera/controller interference.
     currentHumanoid, currentRoot, savedAutoRotate = nil, nil, nil
+end
+
+local function clearESP()
+    for model, highlight in pairs(espHighlights) do
+        if highlight then pcall(function() highlight:Destroy() end) end
+        espHighlights[model] = nil
+    end
+end
+
+local function stopESP()
+    espEnabled = false
+    disconnect(espConnection)
+    espConnection = nil
+    espAccumulator = 0
+    clearESP()
+end
+
+local function startESP()
+    stopESP()
+    espEnabled = true
+    espConnection = RunService.Heartbeat:Connect(function(dt)
+        if not espEnabled then return end
+        espAccumulator += dt
+        if espAccumulator < 0.4 then return end
+        espAccumulator = 0
+        local seen = {}
+        local character = Player.Character
+        for _, model in ipairs(foes()) do
+            if typeof(model) == "Instance" and model:IsA("Model") and model ~= character then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                local root = model:FindFirstChild("HumanoidRootPart")
+                if hum and root and hum.Health > 0 then
+                    seen[model] = true
+                    if not espHighlights[model] then
+                        local h = Instance.new("Highlight")
+                        h.Name = "ZipEnemyESP"
+                        h.Adornee = model
+                        h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                        h.FillColor = C.green
+                        h.OutlineColor = C.white
+                        h.FillTransparency = 0.82
+                        h.OutlineTransparency = 0.08
+                        h.Parent = model
+                        espHighlights[model] = h
+                    end
+                end
+            end
+        end
+        for model, highlight in pairs(espHighlights) do
+            if not seen[model] or not model.Parent then
+                if highlight then pcall(function() highlight:Destroy() end) end
+                espHighlights[model] = nil
+            end
+        end
+    end)
 end
 
 local Team
@@ -166,34 +221,8 @@ local function findTarget(character, root)
 end
 
 local function faceTarget(humanoid, root, target)
-    if currentRoot ~= root or currentHumanoid ~= humanoid then
-        removeAlignment()
-        currentRoot, currentHumanoid = root, humanoid
-        savedAutoRotate = humanoid.AutoRotate
-
-        attachment = Instance.new("Attachment")
-        attachment.Name = "ZipTargetAttachment"
-        attachment.Parent = root
-
-        align = Instance.new("AlignOrientation")
-        align.Name = "ZipTargetRotation"
-        align.Mode = Enum.OrientationAlignmentMode.OneAttachment
-        align.Attachment0 = attachment
-        align.Responsiveness = rotationSpeed
-        align.MaxTorque = 100000000
-        align.RigidityEnabled = false
-        align.Parent = root
-    end
-
-    if not align or not align.Parent then return end
-    humanoid.AutoRotate = false
-    align.Responsiveness = rotationSpeed
-
-    local delta = target.Position - root.Position
-    delta = Vector3.new(delta.X, 0, delta.Z)
-    if delta.Magnitude > 0.01 then
-        align.CFrame = CFrame.lookAt(Vector3.zero, delta.Unit)
-    end
+    -- Tracking only: never rotates the character or writes camera properties.
+    if not target or not target.Parent then return end
 end
 
 local function stopTarget()
@@ -348,6 +377,7 @@ local function cleanup()
     stopGod()
     stopApproach()
     stopAntiStuck()
+    stopESP()
     for _, connection in ipairs(connections) do disconnect(connection) end
     table.clear(connections)
     removeAlignment()
@@ -476,7 +506,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v1.8", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v1.9", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(42, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -703,7 +733,11 @@ getRangeValue = slider(combat, "Target range", 50, 1000, config.targetRange, fun
     targetRange = value
     config.targetRange = value
 end)
-info(combat, "Shift Lock note", "The hub does not set CameraType, CameraSubject or camera CFrame. Test Shift Lock in-game; camera behavior can depend on the game's controller.")
+info(combat, "Camera-safe mode", "Auto Target no longer forces character rotation. The hub never changes camera CFrame, CameraSubject, CameraType or MouseBehavior.", "SAFE")
+enemyESPToggle = toggle(combat, "Enemy ESP", "Highlights valid opponents through walls. Client-side visual only.", function(value)
+    config.enemyESP = value
+    if value then startESP() else stopESP() end
+end)
 
 section(god, "LOCAL STATE MONITOR")
 godStatusLabel = text(god, "Status: monitor off", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
@@ -715,16 +749,10 @@ end)
 info(god, "True God Mode", "Not available from a normal client-side script. Server-authoritative damage and immunity cannot be guaranteed.", "LIMIT")
 info(god, "Anti-ragdoll / anti-stun", "Disabled until a safe, verified game-specific recovery method is identified.", "INFO")
 
-section(movement, "MOVEMENT ASSIST")
-info(movement, "How it works", "Auto Approach walks toward the nearest valid foe and stops nearby. Anti-Stuck only tries a small jump if you are actively moving but blocked.", "SAFE")
-movementAutoApproachToggle = toggle(movement, "Auto Approach", "Walk toward the nearest valid enemy; pauses during grabs, ragdoll and other busy states.", function(value)
-    config.autoApproach = value
-    if value then startApproach() else stopApproach() end
-end)
-movementAntiStuckToggle = toggle(movement, "Anti-Stuck", "Detects being blocked while you are moving and tries a jump. No teleporting.", function(value)
-    config.antiStuck = value
-    if value then startAntiStuck() else stopAntiStuck() end
-end)
+section(movement, "STABLE MOVEMENT")
+info(movement, "Auto Approach", "Temporarily removed in v1.9 because it could fight player input and cause unpredictable movement.", "REMOVED")
+info(movement, "Anti-Stuck", "Temporarily removed in v1.9 because automatic jumping could interrupt combat and movement.", "REMOVED")
+info(movement, "Camera protection", "No forced turning, camera locking, camera offsets or automatic movement are active in this version.", "SAFE")
 
 section(farm, "AUTOMATION")
 info(farm, "Auto Farm", "Not enabled: game objectives and valid interactions need to be verified.", "WAIT")
@@ -742,7 +770,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v1.8 — Emerald Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v1.9 — Camera-safe Edition", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
@@ -768,7 +796,8 @@ local function syncConfigValues()
     config.autoTarget = autoTargetToggle and autoTargetToggle.Get() or false
     config.recoveryMonitor = recoveryToggle and recoveryToggle.Get() or false
     config.autoApproach = movementAutoApproachToggle and movementAutoApproachToggle.Get() or false
-    config.antiStuck = movementAntiStuckToggle and movementAntiStuckToggle.Get() or false
+    config.antiStuck = false
+    config.enemyESP = enemyESPToggle and enemyESPToggle.Get() or false
     config.rotationSpeed = getRotationValue and getRotationValue() or rotationSpeed
     config.targetRange = getRangeValue and getRangeValue() or targetRange
     config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
@@ -788,7 +817,8 @@ configAction(configPage, "Load settings", "Read the saved configuration. Toggles
         if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
         if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
         if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
-        if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
+        if movementAntiStuckToggle then movementAntiStuckToggle.Set(false) end
+        if enemyESPToggle then enemyESPToggle.Set(config.enemyESP) end
         configStatusLabel.Text = "Loaded. Slider values apply after reload."
         configStatusLabel.TextColor3 = C.green
     else
@@ -799,12 +829,13 @@ end)
 
 configAction(configPage, "Reset settings", "Restore default values and switch off active options.", "RESET", function()
     config.autoTarget = false; config.recoveryMonitor = false
-    config.autoApproach = false; config.antiStuck = false
+    config.autoApproach = false; config.antiStuck = false; config.enemyESP = false
     config.rotationSpeed = 14; config.targetRange = 500; config.autoLoad = true
     if autoTargetToggle then autoTargetToggle.Set(false) end
     if recoveryToggle then recoveryToggle.Set(false) end
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(false) end
     if movementAntiStuckToggle then movementAntiStuckToggle.Set(false) end
+    if enemyESPToggle then enemyESPToggle.Set(false) end
     local saved, saveMessage = saveConfigFile()
     configStatusLabel.Text = saved and "Defaults restored and saved." or "Defaults restored in memory; " .. saveMessage
     configStatusLabel.TextColor3 = C.amber
@@ -873,7 +904,8 @@ selectTab("Combat")
 if config.autoLoad then
     -- Find the newly-created movement controls by their callback-backed setters.
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
-    if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
+    if movementAntiStuckToggle then movementAntiStuckToggle.Set(false) end
+    if enemyESPToggle then enemyESPToggle.Set(config.enemyESP) end
 end
 
 local footer = text(sidebar, "●  SYSTEM READY", 9, UDim2.fromOffset(12, 350), C.green, Enum.Font.GothamBold)
@@ -965,6 +997,6 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v1.8 loaded")
+print("[ZIP ZIP ZIP HUB] v1.9 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
