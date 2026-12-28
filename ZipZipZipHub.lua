@@ -828,7 +828,7 @@ chooserDesc.Size = UDim2.new(1, -40, 0, 22)
 local function modeButton(label, detail, x, mode)
     local button = create("TextButton", {
         Position = UDim2.fromOffset(x, 94), Size = UDim2.fromOffset(148, 88),
-        BackgroundColor3 = C.card, Text = label .. "\\n" .. detail,
+        BackgroundColor3 = C.card, Text = label .. "\n" .. detail,
         TextColor3 = C.white, TextSize = 12, Font = Enum.Font.GothamBold,
         AutoButtonColor = true, ZIndex = 32
     }, chooserCard)
