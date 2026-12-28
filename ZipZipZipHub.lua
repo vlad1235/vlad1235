@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.4
+    ZIP ZIP ZIP HUB v2.5
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -655,7 +655,8 @@ outline(contentFrame, C.green, 1, 0.62)
 
 -- v2.4: silent companion. The portrait keeps its idle blink animation,
 -- while its caption stays fixed and it never reacts with speech bubbles.
-local helperPanel, helperLine, portraitWorld, portraitCamera, portraitFallback
+local helperPanel, helperLine, helperMouth, portraitWorld, portraitCamera, portraitFallback
+local helperSpeechId, helperLastSpeech, helperLastText = 0, 0, ""
 
 local function buildHeadPortrait(character)
     if not portraitWorld or not portraitCamera then return end
@@ -817,6 +818,10 @@ local companionOk, companionError = pcall(function()
         ZIndex = 13
     }, portrait)
     corner(blink, 4)
+    helperMouth = text(portrait, "﹏", 12, UDim2.new(0.5, -9, 1, -18), C.green, Enum.Font.GothamBlack)
+    helperMouth.Size = UDim2.fromOffset(18, 15)
+    helperMouth.TextXAlignment = Enum.TextXAlignment.Center
+    helperMouth.ZIndex = 14
     task.spawn(function()
         while gui and gui.Parent and blink.Parent do
             task.wait(math.random(3, 6))
@@ -828,10 +833,10 @@ local companionOk, companionError = pcall(function()
         end
     end)
 
-    local helperName = text(helperPanel, "ZIP COMPANION  /  QUIET MODE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
+    local helperName = text(helperPanel, "ZIP COMPANION  /  ONLINE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
     helperName.Size = UDim2.new(1, -90, 0, 15)
     helperName.ZIndex = 10
-    helperLine = text(helperPanel, "Тихий режим • наблюдаю за боем", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
+    helperLine = text(helperPanel, "Подключаюсь к системе... ♡", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
     helperLine.Size = UDim2.new(1, -92, 0, 38)
     helperLine.TextWrapped = true
     helperLine.TextYAlignment = Enum.TextYAlignment.Top
@@ -852,9 +857,75 @@ if not companionOk then
     outline(helperPanel, C.green, 1, 0.28)
     local fallbackMark = text(helperPanel, "♡", 28, UDim2.fromOffset(10, 12), C.green, Enum.Font.GothamBlack)
     fallbackMark.Size = UDim2.fromOffset(55, 48)
-    helperLine = text(helperPanel, "ТИХИЙ РЕЖИМ  •  ONLINE", 11, UDim2.fromOffset(80, 19), C.white, Enum.Font.GothamMedium)
+    helperLine = text(helperPanel, "Загружаю характер... ♡", 11, UDim2.fromOffset(80, 19), C.white, Enum.Font.GothamMedium)
     helperLine.Size = UDim2.new(1, -90, 0, 40)
     helperLine.TextWrapped = true
+end
+
+
+local helperRareLines = {
+    "Я не зависла. Я просто эффектно думаю.",
+    "Если что — я ничего не видела. Почти.",
+    "У меня есть план. Он красивый. Детали уточняются.",
+    "Система стабильна. Моё любопытство — нет.",
+    "О, новая кнопочка. Не нажимай... ладно, нажимай.",
+    "Я бы подмигнула, но уже моргнула. Считай, это оно.",
+    "Маленький совет: иногда лучший ход — не паниковать.",
+    "Записала в невидимый блокнот. Он очень секретный.",
+    "Ты играешь, я слежу за пикселями. Идеальная команда.",
+    "Кажется, сегодня у нас настроение побеждать."
+}
+local helperTabLines = {
+    Combat = {"Боевой раздел открыт. Держу цели в поле зрения.", "Так, посмотрим, кто тут самый смелый.", "Прицел внимания наведён. Камеру не трогаю, честно."},
+    ["God Mode"] = {"Проверяем состояние. Без магии и обещаний бессмертия.", "Я наблюдаю за показателями. Выглядит подозрительно интересно."},
+    Movement = {"Движение! Только без внезапных кульбитов, пожалуйста.", "Следим за перемещением. Ноги — под твоим контролем."},
+    Farm = {"Фарм-раздел. Работаем умно, а не вслепую.", "Пока изучаю инструменты. Я за аккуратность."},
+    Objects = {"Объекты на радаре. Ничего подозрительного... пока.", "Смотрю, что тут можно подобрать без сюрпризов."},
+    Visuals = {"О, красота! Изумрудный стиль тебе идёт.", "Визуальная часть — моя маленькая слабость."},
+    Settings = {"Настройки. Тут даже хаос можно разложить по полочкам.", "Проверим параметры. Я люблю порядок."},
+    Config = {"Конфигурация открыта. Сохраняй свои лучшие настройки.", "Бэкап — это любовь. Особенно перед экспериментами."}
+}
+local helperToggleLines = {
+    on = {"Готово! Включила.", "Принято. Работаю в фоне.", "Есть контакт! Функция активна."},
+    off = {"Выключено. Даю функции отдохнуть.", "Окей, отключила. Ничего лишнего.", "Принято. Перевожу в режим сна."}
+}
+local function helperTalk(message, speaking, allowRare)
+    if not helperLine or not helperLine.Parent then return end
+    local now = os.clock()
+    if now - helperLastSpeech < 0.7 then return end
+    if message == helperLastText and now - helperLastSpeech < 4 then return end
+    helperLastSpeech = now
+    helperLastText = message
+    if allowRare ~= false and math.random(1, 100) <= 8 then
+        message = helperRareLines[math.random(1, #helperRareLines)]
+    end
+    helperSpeechId += 1
+    local speechId = helperSpeechId
+    local chars = {}
+    for _, codepoint in utf8.codes(message) do
+        chars[#chars + 1] = utf8.char(codepoint)
+    end
+    task.spawn(function()
+        helperLine.Text = ""
+        if helperMouth and helperMouth.Parent then helperMouth.Text = speaking and "ᴗ" or "﹏" end
+        for i = 1, #chars do
+            if speechId ~= helperSpeechId or not helperLine or not helperLine.Parent then return end
+            helperLine.Text = table.concat(chars, "", 1, i)
+            if helperMouth and helperMouth.Parent then
+                helperMouth.Text = (i % 3 == 0) and "◡" or "ᴗ"
+            end
+            task.wait(0.022)
+        end
+        if speechId == helperSpeechId and helperMouth and helperMouth.Parent then
+            helperMouth.Text = "﹏"
+        end
+    end)
+end
+
+local function helperRandomLine()
+    if math.random(1, 100) <= 12 then
+        helperTalk(helperRareLines[math.random(1, #helperRareLines)], true, false)
+    end
 end
 
 local pages, tabButtons = {}, {}
@@ -944,6 +1015,8 @@ local function toggle(page, name, description, callback)
     end
     button.MouseButton1Click:Connect(function()
         set(not enabled)
+        local lines = enabled and helperToggleLines.on or helperToggleLines.off
+        helperTalk(name .. ": " .. lines[math.random(1, #lines)], true)
     end)
     return {Set = set, Get = function() return enabled end}
 end
@@ -1003,7 +1076,12 @@ local function slider(page, name, minValue, maxValue, initial, callback)
         end
     end))
     keep(UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging then
+                dragging = false
+                helperTalk(name .. " — " .. tostring(value) .. ". Настройка применена.", true)
+            end
+        end
     end))
     return function() return value end
 end
@@ -1074,7 +1152,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.4 — Silent Companion", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.5 — Animated Companion", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
 
@@ -1164,6 +1242,9 @@ local tabs = {
     {"Config", "CONFIG"}
 }
 local function selectTab(name)
+    local lines = helperTabLines[name]
+    if lines then helperTalk(lines[math.random(1, #lines)], true) end
+    helperRandomLine()
     for tabName, page in pairs(pages) do page.Visible = tabName == name end
     for tabName, button in pairs(tabButtons) do
         local selected = tabName == name
@@ -1205,6 +1286,7 @@ for index, data in ipairs(tabs) do
     button.MouseButton1Click:Connect(function() selectTab(name) end)
 end
 selectTab("Combat")
+helperTalk("Привет! Я ZIP — твоя напарница. Кнопки нажимай смело, а я присмотрю за системой. ♡", true, false)
 if config.autoLoad then
     -- Find the newly-created movement controls by their callback-backed setters.
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
@@ -1312,7 +1394,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.4 loaded")
+print("[ZIP ZIP ZIP HUB] v2.5 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Safe Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
-print("[ZIP ZIP ZIP HUB] Silent companion initialized")
+print("[ZIP ZIP ZIP HUB] Animated companion initialized")
