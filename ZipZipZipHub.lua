@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.6.3
+    ZIP ZIP ZIP HUB v2.6.4
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {recoveryMonitor = false, espRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, enemyESP = false, crosshairEnabled = false, fpsMonitor = false}
+local config = {recoveryMonitor = false, espRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, antiStuckDelay = 1.6, enemyESP = false, crosshairEnabled = false, crosshairSize = 22, fpsMonitor = false}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -469,7 +469,7 @@ local function startAntiStuck()
         local horizontalSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
         if horizontalSpeed < 0.65 then
             stuckTimer += dt
-            if stuckTimer >= 1.6 and (os.clock() - lastJumpAt) >= 3 then
+            if stuckTimer >= (config.antiStuckDelay or 1.6) and (os.clock() - lastJumpAt) >= 3 then
                 lastJumpAt = os.clock()
                 stuckTimer = 0
                 pcall(function() hum.Jump = true end)
@@ -577,7 +577,7 @@ crosshairFrame = create("Frame", {
     Name = "ZipCrosshair",
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.fromOffset(22, 22),
+    Size = UDim2.fromOffset(config.crosshairSize or 22, config.crosshairSize or 22),
     BackgroundTransparency = 1,
     Visible = false,
     ZIndex = 50
@@ -659,7 +659,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.6.3", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.6.4", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(52, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -1041,6 +1041,53 @@ local function section(page, name)
     return item
 end
 
+local featureSettingsFrame, featureSettingsBody, featureSettingsTitle
+local settingsValues = {
+ ["Enemy ESP"]={{label="ESP distance",min=50,max=1000,step=25,get=function() return espRange end,set=function(v) espRange=v;config.espRange=v end}},
+ ["Anti-Stuck"]={{label="Stillness delay (sec)",min=0.5,max=5,step=0.1,get=function() return config.antiStuckDelay or 1.6 end,set=function(v) config.antiStuckDelay=v end}},
+ ["Center crosshair"]={{label="Crosshair size",min=10,max=40,step=2,get=function() return config.crosshairSize or 22 end,set=function(v) config.crosshairSize=v;if crosshairFrame then crosshairFrame.Size=UDim2.fromOffset(v,v) end end}}
+}
+local function openFeatureSettings(name)
+ if not gui then return end
+ if not featureSettingsFrame then
+  featureSettingsFrame=create("Frame",{Name="FeatureSettingsPopup",AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(330,245),BackgroundColor3=C.panel,BorderSizePixel=0,ZIndex=100,Visible=false},gui)
+  corner(featureSettingsFrame,14);outline(featureSettingsFrame,C.green,1.5,.12)
+  featureSettingsTitle=text(featureSettingsFrame,"SETTINGS",14,UDim2.fromOffset(14,10),C.green,Enum.Font.GothamBlack)
+  featureSettingsTitle.Size=UDim2.new(1,-55,0,24);featureSettingsTitle.ZIndex=102
+  local close=create("TextButton",{Position=UDim2.new(1,-38,0,8),Size=UDim2.fromOffset(28,28),Text="×",TextColor3=C.white,TextSize=20,BackgroundColor3=C.card,ZIndex=103},featureSettingsFrame)
+  corner(close,8);close.MouseButton1Click:Connect(function() featureSettingsFrame.Visible=false end)
+  featureSettingsBody=create("Frame",{Position=UDim2.fromOffset(12,48),Size=UDim2.new(1,-24,1,-58),BackgroundTransparency=1,ZIndex=101},featureSettingsFrame)
+ end
+ featureSettingsTitle.Text=string.upper(name).." / SETTINGS"
+ for _,v in ipairs(featureSettingsBody:GetChildren()) do v:Destroy() end
+ local opts=settingsValues[name]
+ if not opts then
+  local note=text(featureSettingsBody,"Дополнительных параметров пока нет. Контекстное меню доступно для этой функции.",11,UDim2.fromOffset(4,8),C.muted)
+  note.Size=UDim2.new(1,-8,0,60);note.TextWrapped=true;note.ZIndex=102
+ else
+  for i,opt in ipairs(opts) do
+   local y=(i-1)*76;local val=opt.get()
+   local label=text(featureSettingsBody,opt.label.."  ·  "..tostring(val),11,UDim2.fromOffset(4,y),C.white,Enum.Font.GothamBold)
+   label.Size=UDim2.new(1,-8,0,22);label.ZIndex=102
+   local track=create("Frame",{Position=UDim2.new(0,6,0,y+36),Size=UDim2.new(1,-12,0,8),BackgroundColor3=Color3.fromRGB(35,58,44),BorderSizePixel=0,Active=true,ZIndex=102},featureSettingsBody);corner(track,6)
+   local fill=create("Frame",{Size=UDim2.new(math.clamp((val-opt.min)/(opt.max-opt.min),0,1),0,1,0),BackgroundColor3=C.green,BorderSizePixel=0,ZIndex=103},track);corner(fill,6)
+   local knob=create("TextButton",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.new(math.clamp((val-opt.min)/(opt.max-opt.min),0,1),0,.5,0),Size=UDim2.fromOffset(18,18),BackgroundColor3=C.white,Text="",ZIndex=104},track);corner(knob,20)
+   local drag=false
+   local function apply(x)
+    local a=math.clamp((x-track.AbsolutePosition.X)/math.max(track.AbsoluteSize.X,1),0,1)
+    local v=math.floor((opt.min+(opt.max-opt.min)*a)/opt.step+.5)*opt.step
+    v=tonumber(string.format(opt.step<1 and "%.1f" or "%.0f",v));opt.set(v)
+    local p=(v-opt.min)/(opt.max-opt.min);fill.Size=UDim2.new(p,0,1,0);knob.Position=UDim2.new(p,0,.5,0);label.Text=opt.label.."  ·  "..tostring(v)
+   end
+   knob.InputBegan:Connect(function(inp) if inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch then drag=true end end)
+   track.InputBegan:Connect(function(inp) if inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch then apply(inp.Position.X);drag=true end end)
+   keep(UIS.InputChanged:Connect(function(inp) if drag and (inp.UserInputType==Enum.UserInputType.MouseMovement or inp.UserInputType==Enum.UserInputType.Touch) then apply(inp.Position.X) end end))
+   keep(UIS.InputEnded:Connect(function(inp) if drag and (inp.UserInputType==Enum.UserInputType.MouseButton1 or inp.UserInputType==Enum.UserInputType.Touch) then drag=false end end))
+  end
+ end
+ featureSettingsFrame.Visible=true
+end
+
 local function card(page, name, description, height)
     local frame = create("Frame", {
         Size = UDim2.new(1, -5, 0, height or 64),
@@ -1056,6 +1103,17 @@ local function card(page, name, description, height)
     local desc = text(frame, description, 10, UDim2.fromOffset(13, 31), C.muted)
     desc.Size = UDim2.new(1, -20, 0, 25)
     desc.TextWrapped = true
+    frame.Active = true
+    local held
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            openFeatureSettings(name)
+        elseif input.UserInputType == Enum.UserInputType.Touch then
+            held=input
+            task.delay(0.55,function() if held==input then held=nil;openFeatureSettings(name) end end)
+        end
+    end)
+    frame.InputEnded:Connect(function(input) if input==held then held=nil end end)
     return frame
 end
 
@@ -1235,7 +1293,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.3 — Live ESP Refresh", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.4 — Live ESP Refresh", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
@@ -1488,7 +1546,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.6.3 loaded")
+print("[ZIP ZIP ZIP HUB] v2.6.4 loaded")
 print("[ZIP ZIP ZIP HUB] Live ESP Refresh Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Animated companion initialized")
