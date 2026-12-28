@@ -604,6 +604,32 @@ local helperMouth = text(portrait, "ᴗ", 13, UDim2.new(0.5, -8, 1, -19), C.gree
 helperMouth.Size = UDim2.fromOffset(16, 16)
 helperMouth.TextXAlignment = Enum.TextXAlignment.Center
 helperMouth.ZIndex = 12
+local helperBlink = create("Frame", {
+    Name = "BlinkOverlay",
+    Position = UDim2.new(0.5, -19, 0.43, -2),
+    Size = UDim2.fromOffset(38, 3),
+    BackgroundColor3 = Color3.fromRGB(2, 12, 9),
+    BackgroundTransparency = 0.08,
+    BorderSizePixel = 0,
+    Visible = false,
+    ZIndex = 13
+}, portrait)
+corner(helperBlink, 4)
+
+task.spawn(function()
+    while gui and gui.Parent do
+        task.wait(math.random(3, 6))
+        if not gui or not gui.Parent then break end
+        helperBlink.Visible = true
+        TweenService:Create(helperBlink, TweenInfo.new(0.07), {
+            Size = UDim2.fromOffset(38, 9)
+        }):Play()
+        task.wait(0.11)
+        if not helperBlink.Parent then break end
+        helperBlink.Visible = false
+        helperBlink.Size = UDim2.fromOffset(38, 3)
+    end
+end)
 
 local function buildHeadPortrait(character)
     if not character or not character.Parent then return end
@@ -697,7 +723,6 @@ local helperPhrases = {
 }
 
 local pages, tabButtons = {}, {}
-local function makePage(name)
 local function makePage(name)
     local page = create("ScrollingFrame", {
         Name = name,
