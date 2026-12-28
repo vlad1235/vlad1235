@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v1.6
+    ZIP ZIP ZIP HUB v1.7
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true}
+local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true, deviceMode = "AUTO"}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -45,6 +45,7 @@ local targetEnabled = false
 local godEnabled = false
 local rotationSpeed = 14
 local targetRange = 500
+local deviceMode = (UIS.TouchEnabled and not UIS.KeyboardEnabled) and "PHONE" or "PC"
 local autoTargetToggle
 local recoveryToggle
 local autoLoadToggle
@@ -333,7 +334,17 @@ local function resizeUi()
     local camera = Workspace.CurrentCamera
     if not camera then return end
     local viewport = camera.ViewportSize
-    uiScale.Scale = math.clamp(math.min(viewport.X / 710, viewport.Y / 490), 0.52, 1)
+    if deviceMode == "PHONE" then
+        uiScale.Scale = math.clamp(math.min(viewport.X / 680, viewport.Y / 460), 0.48, 0.92)
+        sidebar.Size = UDim2.fromOffset(142, 326)
+        contentFrame.Position = UDim2.fromOffset(167, 90)
+        contentFrame.Size = UDim2.new(1, -180, 1, -104)
+    else
+        uiScale.Scale = math.clamp(math.min(viewport.X / 710, viewport.Y / 490), 0.52, 1)
+        sidebar.Size = UDim2.fromOffset(158, 326)
+        contentFrame.Position = UDim2.fromOffset(183, 90)
+        contentFrame.Size = UDim2.new(1, -196, 1, -104)
+    end
 end
 resizeUi()
 keep(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(resizeUi))
@@ -374,7 +385,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v1.5", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v1.7", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(42, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -397,12 +408,17 @@ end
 local minimize = headButton("-", -78)
 local close = headButton("x", -40)
 
-local sidebar = create("Frame", {
+local sidebar = create("ScrollingFrame", {
     Position = UDim2.fromOffset(13, 90),
     Size = UDim2.fromOffset(158, 326),
     BackgroundColor3 = C.panel,
     BackgroundTransparency = 0.06,
     BorderSizePixel = 0,
+    ScrollBarThickness = 3,
+    ScrollBarImageColor3 = C.green,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+    Active = true,
+    CanvasSize = UDim2.new(0, 0, 0, 365),
     ZIndex = 2
 }, main)
 corner(sidebar, 12)
@@ -429,8 +445,11 @@ local function makePage(name)
         Size = UDim2.new(1, -24, 1, -24),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ScrollBarThickness = 3,
+        ScrollBarThickness = 5,
         ScrollBarImageColor3 = C.green,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        Active = true,
+        ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
         CanvasSize = UDim2.new(0, 0, 0, 0),
         Visible = false,
         ZIndex = 3
@@ -626,7 +645,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v1.6 — Emerald Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v1.7 — Emerald Edition", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
@@ -654,6 +673,7 @@ local function syncConfigValues()
     config.rotationSpeed = getRotationValue and getRotationValue() or rotationSpeed
     config.targetRange = getRangeValue and getRangeValue() or targetRange
     config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
+    config.deviceMode = deviceMode
 end
 
 configAction(configPage, "Save settings", "Save toggles and slider values to a local JSON file.", "SAVE", function()
@@ -793,6 +813,48 @@ keep(Player.CharacterAdded:Connect(function()
     if statusLabel and targetEnabled then statusLabel.Text = "●  TARGET: RESPAWNING" end
 end))
 
-print("[ZIP ZIP ZIP HUB] v1.6 loaded")
+-- Startup device-mode chooser.
+local chooser = create("Frame", {
+    Name = "DeviceModeChooser", Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.fromRGB(0, 5, 3), BackgroundTransparency = 0.12,
+    BorderSizePixel = 0, ZIndex = 30
+}, gui)
+local chooserCard = create("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(360, 220), BackgroundColor3 = C.panel,
+    BorderSizePixel = 0, ZIndex = 31
+}, chooser)
+corner(chooserCard, 16)
+outline(chooserCard, C.green, 1.5, 0.12)
+grad(chooserCard, Color3.fromRGB(13, 55, 35), C.dark, 90)
+local chooserTitle = text(chooserCard, "CHOOSE YOUR DEVICE", 17, UDim2.fromOffset(20, 20), C.green, Enum.Font.GothamBlack)
+chooserTitle.Size = UDim2.new(1, -40, 0, 28)
+local chooserDesc = text(chooserCard, "Select an optimized interface layout", 11, UDim2.fromOffset(20, 54), C.muted)
+chooserDesc.Size = UDim2.new(1, -40, 0, 22)
+local function modeButton(label, detail, x, mode)
+    local button = create("TextButton", {
+        Position = UDim2.fromOffset(x, 94), Size = UDim2.fromOffset(148, 88),
+        BackgroundColor3 = C.card, Text = label .. "\\n" .. detail,
+        TextColor3 = C.white, TextSize = 12, Font = Enum.Font.GothamBold,
+        AutoButtonColor = true, ZIndex = 32
+    }, chooserCard)
+    corner(button, 11)
+    outline(button, C.green, 1, 0.35)
+    button.MouseButton1Click:Connect(function()
+        deviceMode = mode
+        config.deviceMode = mode
+        resizeUi()
+        local ok = saveConfigFile()
+        chooser:Destroy()
+        if configStatusLabel then
+            configStatusLabel.Text = ok and ("Device mode saved: " .. mode) or ("Mode selected: " .. mode .. " (not saved)")
+            configStatusLabel.TextColor3 = ok and C.green or C.amber
+        end
+    end)
+end
+modeButton("PHONE", "Touch + compact", 22, "PHONE")
+modeButton("PC", "Mouse + keyboard", 190, "PC")
+
+print("[ZIP ZIP ZIP HUB] v1.7 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
