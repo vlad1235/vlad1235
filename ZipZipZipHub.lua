@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.6.1
+    ZIP ZIP ZIP HUB v2.6.2
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -821,7 +821,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.6.1", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.6.2", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(52, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -1407,7 +1407,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.1 — Emerald ESP + Motion Companion", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.2 — Live ESP Refresh", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
@@ -1667,7 +1667,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.6.1 loaded")
-print("[ZIP ZIP ZIP HUB] Emerald ESP + Motion Companion Edition")
+print("[ZIP ZIP ZIP HUB] v2.6.2 loaded")
+print("[ZIP ZIP ZIP HUB] Live ESP Refresh Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Animated companion initialized")
