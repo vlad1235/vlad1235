@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.6
+    ZIP ZIP ZIP HUB v2.6.1
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -734,7 +734,7 @@ crosshairFrame = create("Frame", {
     Position = UDim2.fromScale(0.5, 0.5),
     Size = UDim2.fromOffset(22, 22),
     BackgroundTransparency = 1,
-    Visible = config.crosshairEnabled == true,
+    Visible = false,
     ZIndex = 50
 }, gui)
 local function crosshairLine(position, size)
@@ -814,8 +814,8 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.6", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
-version.Size = UDim2.fromOffset(42, 20)
+local version = text(header, "v2.6.1", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
+version.Size = UDim2.fromOffset(52, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
 fpsEnabled = config.fpsMonitor == true
@@ -1384,9 +1384,9 @@ section(visuals, "LIVE OVERLAY")
 espStatusLabel = text(visuals, "ESP: OFF", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
 espStatusLabel.Size = UDim2.new(1, -4, 0, 20)
 info(visuals, "Enemy ESP labels", "Highlights targets and shows name, distance, current HP and max HP. Uses the Target Range slider.", "LIVE")
-crosshairToggle = toggle(visuals, "Center crosshair", "Displays a small emerald crosshair. It does not aim or move the camera.", function(value)
+crosshairToggle = toggle(visuals, "Center crosshair", "Displays a small emerald crosshair while the hub window is hidden. It does not aim or move the camera.", function(value)
     config.crosshairEnabled = value
-    if crosshairFrame then crosshairFrame.Visible = value end
+    if crosshairFrame then crosshairFrame.Visible = value and not main.Visible end
 end)
 fpsToggle = toggle(visuals, "FPS monitor", "Shows a live FPS counter in the menu header.", function(value)
     config.fpsMonitor = value
@@ -1400,7 +1400,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.6 — Emerald ESP + Motion Companion", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.1 — Emerald ESP + Motion Companion", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
@@ -1454,7 +1454,7 @@ configAction(configPage, "Load settings", "Read the saved configuration. Toggles
         if enemyESPToggle then enemyESPToggle.Set(config.enemyESP) end
         if crosshairToggle then crosshairToggle.Set(config.crosshairEnabled) end
         if fpsToggle then fpsToggle.Set(config.fpsMonitor) end
-        configStatusLabel.Text = "Loaded. Slider values apply now."
+        configStatusLabel.Text = "Loaded. Slider values apply after reload."
         configStatusLabel.TextColor3 = C.green
     else
         configStatusLabel.Text = message
@@ -1581,7 +1581,10 @@ end))
 keep(UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
-        gui.Enabled = not gui.Enabled
+        main.Visible = not main.Visible
+        if crosshairFrame then
+            crosshairFrame.Visible = config.crosshairEnabled and not main.Visible
+        end
     end
 end))
 
@@ -1657,7 +1660,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.6 loaded")
+print("[ZIP ZIP ZIP HUB] v2.6.1 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald ESP + Motion Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Animated companion initialized")
