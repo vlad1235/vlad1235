@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.6.4
+    ZIP ZIP ZIP HUB v2.6.5
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {recoveryMonitor = false, espRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, antiStuckDelay = 1.6, enemyESP = false, crosshairEnabled = false, crosshairSize = 22, fpsMonitor = false}
+local config = {recoveryMonitor = false, espRange = 500, espRefresh = 0.25, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, antiStuckDelay = 1.6, enemyESP = false, crosshairEnabled = false, crosshairSize = 22, fpsMonitor = false, fpsRefresh = 0.5, recoveryRefresh = 0.25, startupDelay = 0}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -187,7 +187,7 @@ local function startESP()
     espConnection = RunService.Heartbeat:Connect(function(dt)
         if not espEnabled then return end
         espAccumulator += dt
-        if not espRescanRequested and espAccumulator < 0.25 then return end
+        if not espRescanRequested and espAccumulator < (config.espRefresh or 0.25) then return end
         espAccumulator = 0
         espRescanRequested = false
 
@@ -491,8 +491,12 @@ local function startGod()
     stopGod()
     godEnabled = true
     if godStatusLabel then godStatusLabel.Text = "Status: monitoring local state" end
-    godConnection = RunService.Heartbeat:Connect(function()
+    local recoveryElapsed = 0
+    godConnection = RunService.Heartbeat:Connect(function(dt)
         if not godEnabled then return end
+        recoveryElapsed += dt
+        if recoveryElapsed < (config.recoveryRefresh or 0.25) then return end
+        recoveryElapsed = 0
         local character = Player.Character
         local hum = character and character:FindFirstChildOfClass("Humanoid")
         if not hum then
@@ -659,7 +663,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.6.4", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.6.5", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(52, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -672,7 +676,7 @@ local fpsElapsed, fpsFrames = 0, 0
 keep(RunService.RenderStepped:Connect(function(dt)
     fpsElapsed += dt
     fpsFrames += 1
-    if fpsElapsed >= 0.5 then
+    if fpsElapsed >= (config.fpsRefresh or 0.5) then
         if fpsLabel and fpsLabel.Parent and fpsEnabled then
             local fps = math.floor(fpsFrames / math.max(fpsElapsed, 0.001) + 0.5)
             fpsLabel.Text = "FPS  " .. tostring(fps)
@@ -1043,9 +1047,13 @@ end
 
 local featureSettingsFrame, featureSettingsBody, featureSettingsTitle
 local settingsValues = {
- ["Enemy ESP"]={{label="ESP distance",min=50,max=1000,step=25,get=function() return espRange end,set=function(v) espRange=v;config.espRange=v end}},
+ ["Enemy ESP"]={{label="ESP distance",min=50,max=1000,step=25,get=function() return espRange end,set=function(v) espRange=v;config.espRange=v end},{label="Refresh rate (sec)",min=0.1,max=1,step=0.05,get=function() return config.espRefresh or 0.25 end,set=function(v) config.espRefresh=v}},
+ ["ESP range"]={{label="ESP distance",min=50,max=1000,step=25,get=function() return espRange end,set=function(v) espRange=v;config.espRange=v end}},
  ["Anti-Stuck"]={{label="Stillness delay (sec)",min=0.5,max=5,step=0.1,get=function() return config.antiStuckDelay or 1.6 end,set=function(v) config.antiStuckDelay=v end}},
- ["Center crosshair"]={{label="Crosshair size",min=10,max=40,step=2,get=function() return config.crosshairSize or 22 end,set=function(v) config.crosshairSize=v;if crosshairFrame then crosshairFrame.Size=UDim2.fromOffset(v,v) end end}}
+ ["Center crosshair"]={{label="Crosshair size",min=10,max=40,step=2,get=function() return config.crosshairSize or 22 end,set=function(v) config.crosshairSize=v;if crosshairFrame then crosshairFrame.Size=UDim2.fromOffset(v,v) end end}},
+ ["FPS monitor"]={{label="Update interval (sec)",min=0.1,max=1,step=0.1,get=function() return config.fpsRefresh or 0.5 end,set=function(v) config.fpsRefresh=v}},
+ ["Recovery monitor"]={{label="Scan interval (sec)",min=0.1,max=1,step=0.1,get=function() return config.recoveryRefresh or 0.25 end,set=function(v) config.recoveryRefresh=v}},
+ ["Auto-load on launch"]={{label="Startup delay (sec)",min=0,max=3,step=0.25,get=function() return config.startupDelay or 0 end,set=function(v) config.startupDelay=v}}
 }
 local function openFeatureSettings(name)
  if not gui then return end
@@ -1104,6 +1112,17 @@ local function card(page, name, description, height)
     desc.Size = UDim2.new(1, -20, 0, 25)
     desc.TextWrapped = true
     frame.Active = true
+    local function bindSettingsGesture(target)
+        target.Active = true
+        local held
+        target.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton2 then openFeatureSettings(name)
+            elseif input.UserInputType == Enum.UserInputType.Touch then held=input;task.delay(0.55,function() if held==input then held=nil;openFeatureSettings(name) end end) end
+        end)
+        target.InputEnded:Connect(function(input) if input==held then held=nil end end)
+    end
+    bindSettingsGesture(heading)
+    bindSettingsGesture(desc)
     local held
     frame.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton2 then
@@ -1128,6 +1147,13 @@ local function toggle(page, name, description, callback)
         ZIndex = 6
     }, frame)
     corner(button, 20)
+    button.Active = true
+    local contextHold
+    button.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then openFeatureSettings(name)
+        elseif input.UserInputType == Enum.UserInputType.Touch then contextHold=input;task.delay(0.55,function() if contextHold==input then contextHold=nil;openFeatureSettings(name) end end) end
+    end)
+    button.InputEnded:Connect(function(input) if input==contextHold then contextHold=nil end end)
     local dot = create("Frame", {
         Position = UDim2.fromOffset(3, 3),
         Size = UDim2.fromOffset(18, 18),
@@ -1293,7 +1319,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.4 — Feature Settings", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.5 — Working Feature Settings", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
@@ -1546,7 +1572,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.6.4 loaded")
+print("[ZIP ZIP ZIP HUB] v2.6.5 loaded")
 print("[ZIP ZIP ZIP HUB] Live ESP Refresh Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Animated companion initialized")
