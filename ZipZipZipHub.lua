@@ -257,19 +257,21 @@ local function startApproach()
         local hum = character and character:FindFirstChildOfClass("Humanoid")
         local root = character and character:FindFirstChild("HumanoidRootPart")
         if not hum or not root or hum.Health <= 0 or isInteractionBusy(character) then
+            if lastApproachGoal and hum and root then pcall(function() hum:MoveTo(root.Position) end) end
             lastApproachGoal = nil
             return
         end
         local target = findTarget(character, root)
         if not target then
+            if lastApproachGoal then pcall(function() hum:MoveTo(root.Position) end) end
             lastApproachGoal = nil
             return
         end
         local offset = root.Position - target.Position
         local flat = Vector3.new(offset.X, 0, offset.Z)
         if flat.Magnitude <= 7 then
+            if lastApproachGoal then pcall(function() hum:MoveTo(root.Position) end) end
             lastApproachGoal = nil
-            pcall(function() hum:MoveTo(root.Position) end)
             return
         end
         local goal = target.Position + flat.Unit * 6
