@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.6.2
+    ZIP ZIP ZIP HUB v2.6.3
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {autoTarget = false, recoveryMonitor = false, targetRange = 500, targetMarkerHeight = 4, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, enemyESP = false, crosshairEnabled = false, fpsMonitor = false}
+local config = {recoveryMonitor = false, espRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, enemyESP = false, crosshairEnabled = false, fpsMonitor = false}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -39,9 +39,7 @@ if ENV.ZIP_CLEANUP then pcall(ENV.ZIP_CLEANUP) end
 if ENV.ZIP_HUB then pcall(function() ENV.ZIP_HUB:Destroy() end) end
 
 local connections = {}
-local targetConnection
 local godConnection
-local targetEnabled = false
 local godEnabled = false
 local approachEnabled = false
 local antiStuckEnabled = false
@@ -57,22 +55,15 @@ local approachAccumulator = 0
 local stuckTimer = 0
 local lastJumpAt = 0
 local lastApproachGoal
-local targetRange = 500
-local targetMarkerHeight = 4
-local targetMarkerHighlight
-local targetMarkerBillboard
-local targetMarkerLabel
-local targetMarkerTarget
+local espRange = 500
 local deviceMode = (UIS.TouchEnabled and not UIS.KeyboardEnabled) and "PHONE" or "PC"
-local autoTargetToggle
 local recoveryToggle
 local movementAutoApproachToggle
 local movementAntiStuckToggle
 local enemyESPToggle
 local autoLoadToggle
 local crosshairToggle, fpsToggle
-local getMarkerHeightValue
-local getRangeValue
+local getESPRangeValue
 local configStatusLabel
 local minimized = false
 local currentHumanoid
@@ -80,7 +71,6 @@ local currentRoot
 local savedAutoRotate
 local align
 local attachment
-local statusLabel
 local godStatusLabel
 local gui
 local crosshairFrame
@@ -100,11 +90,6 @@ local function disconnect(connection)
 end
 
 local foes
-
-local function removeAlignment()
-    -- Targeting never changes the camera or forces character rotation.
-    currentHumanoid, currentRoot, savedAutoRotate = nil, nil, nil
-end
 
 local function getModelRoot(model)
     if not model or not model:IsA("Model") then return nil end
@@ -160,7 +145,7 @@ local function createESPEntry(model, root)
     billboard.StudsOffset = Vector3.new(0, 3.6, 0)
     billboard.AlwaysOnTop = true
     billboard.LightInfluence = 0
-    billboard.MaxDistance = math.max(targetRange + 100, 150)
+    billboard.MaxDistance = math.max(espRange + 100, 150)
     billboard.Parent = root
 
     local label = Instance.new("TextLabel")
@@ -219,7 +204,7 @@ local function startESP()
                     local root = getModelRoot(model)
                     if humanoid and humanoid.Health > 0 and root and root:IsDescendantOf(Workspace) then
                         local distance = localRoot and (root.Position - localRoot.Position).Magnitude or 0
-                        if not localRoot or distance <= targetRange then
+                        if not localRoot or distance <= espRange then
                             seen[model] = true
                             count += 1
 
@@ -233,7 +218,7 @@ local function startESP()
                             if entry.billboard then
                                 entry.billboard.Adornee = root
                                 if entry.billboard.Parent ~= root then entry.billboard.Parent = root end
-                                entry.billboard.MaxDistance = math.max(targetRange + 100, 150)
+                                entry.billboard.MaxDistance = math.max(espRange + 100, 150)
                             end
                             if entry.label then
                                 local health = math.max(0, math.floor(humanoid.Health + 0.5))
@@ -284,6 +269,9 @@ local function loadConfigFile()
     end)
     if not ok then return false, "Could not read config: " .. tostring(result) end
     if type(result) == "table" then
+        if result.espRange == nil and type(result.targetRange) == "number" then
+            config.espRange = result.targetRange
+        end
         for key, default in pairs(config) do
             if result[key] ~= nil and type(result[key]) == type(default) then config[key] = result[key] end
         end
@@ -302,8 +290,7 @@ end
 
 -- Read saved values before building sliders and toggles.
 if configStorageAvailable then loadConfigFile() end
-targetRange = config.targetRange
-targetMarkerHeight = config.targetMarkerHeight or 4
+espRange = config.espRange
 
 foes = function()
     local output, seenModels, seenTables = {}, {}, {}
@@ -389,83 +376,6 @@ keep(Workspace.DescendantRemoving:Connect(function(instance)
     end
     espRescanRequested = true
 end))
-local function clearTargetMarker()
-    if targetMarkerHighlight then pcall(function() targetMarkerHighlight:Destroy() end) end
-    if targetMarkerBillboard then pcall(function() targetMarkerBillboard:Destroy() end) end
-    targetMarkerHighlight, targetMarkerBillboard, targetMarkerLabel, targetMarkerTarget = nil, nil, nil, nil
-end
-
-local function updateTargetMarker(targetPart, targetHumanoid, distance)
-    local model = targetPart and targetPart:FindFirstAncestorOfClass("Model")
-    if not model or not targetHumanoid or not gui or not gui.Parent then
-        clearTargetMarker()
-        return
-    end
-
-    if targetMarkerTarget ~= model then
-        clearTargetMarker()
-        targetMarkerTarget = model
-
-        local highlight = Instance.new("Highlight")
-        highlight.Name = "ZipTargetLockHighlight"
-        highlight.Adornee = model
-        highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        highlight.FillColor = C.green
-        highlight.OutlineColor = C.white
-        highlight.FillTransparency = 0.68
-        highlight.OutlineTransparency = 0
-        highlight.Parent = gui
-        targetMarkerHighlight = highlight
-
-        local billboard = Instance.new("BillboardGui")
-        billboard.Name = "ZipTargetLockInfo"
-        billboard.Adornee = targetPart
-        billboard.Size = UDim2.fromOffset(164, 42)
-        billboard.StudsOffset = Vector3.new(0, targetMarkerHeight, 0)
-        billboard.AlwaysOnTop = true
-        billboard.LightInfluence = 0
-        billboard.MaxDistance = math.max(targetRange + 50, 100)
-        billboard.Parent = targetPart
-        targetMarkerBillboard = billboard
-
-        local label = Instance.new("TextLabel")
-        label.Name = "TargetInfo"
-        label.Size = UDim2.fromScale(1, 1)
-        label.BackgroundColor3 = C.dark
-        label.BackgroundTransparency = 0.12
-        label.BorderSizePixel = 0
-        label.TextColor3 = C.green
-        label.TextStrokeTransparency = 0.65
-        label.TextSize = 11
-        label.Font = Enum.Font.GothamBold
-        label.TextWrapped = true
-        label.TextXAlignment = Enum.TextXAlignment.Center
-        label.TextYAlignment = Enum.TextYAlignment.Center
-        label.Parent = billboard
-        local round = Instance.new("UICorner")
-        round.CornerRadius = UDim.new(0, 7)
-        round.Parent = label
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = C.green
-        stroke.Thickness = 1
-        stroke.Transparency = 0.18
-        stroke.Parent = label
-        targetMarkerLabel = label
-    end
-
-    if targetMarkerHighlight then targetMarkerHighlight.Adornee = model end
-    if targetMarkerBillboard then
-        targetMarkerBillboard.Adornee = targetPart
-        targetMarkerBillboard.StudsOffset = Vector3.new(0, targetMarkerHeight, 0)
-        targetMarkerBillboard.MaxDistance = math.max(targetRange + 50, 100)
-    end
-    if targetMarkerLabel then
-        local health = math.max(0, math.floor(targetHumanoid.Health + 0.5))
-        local maxHealth = math.max(1, math.floor(targetHumanoid.MaxHealth + 0.5))
-        targetMarkerLabel.Text = string.format("TARGET LOCK  •  %dm\nHP  %d / %d", math.floor(distance + 0.5), health, maxHealth)
-    end
-end
-
 local function isInteractionBusy(character)
     if not character then return true end
     local flags = {"Ragdolled", "HandHeld", "SkyDrop", "TentacleHover", "Dash"}
@@ -479,72 +389,6 @@ local function isInteractionBusy(character)
         RunLeap = true, HandHold = true
     }
     return blocked[hold or ""] == true
-end
-
-local function findTarget(character, root)
-    local nearest, best = nil, targetRange
-    for _, model in ipairs(foes()) do
-        if typeof(model) == "Instance" and model:IsA("Model") and model ~= character then
-            local hum = model:FindFirstChildOfClass("Humanoid")
-            local part = getModelRoot(model)
-            if hum and part and hum.Health > 0
-                and not model:GetAttribute("Ragdolled")
-                and not model:GetAttribute("HandHeld") then
-                local delta = part.Position - root.Position
-                local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
-                if distance < best then
-                    nearest, best = part, distance
-                end
-            end
-        end
-    end
-    return nearest
-end
-
-local function stopTarget()
-    targetEnabled = false
-    disconnect(targetConnection)
-    targetConnection = nil
-    removeAlignment()
-    clearTargetMarker()
-    if statusLabel then statusLabel.Text = "●  TARGET LOCK: OFF" end
-end
-
-local function startTarget()
-    stopTarget()
-    targetEnabled = true
-    if statusLabel then statusLabel.Text = "●  TARGET LOCK: SEARCHING" end
-    local scanClock = 0
-    targetConnection = RunService.Heartbeat:Connect(function(dt)
-        if not targetEnabled then return end
-        scanClock += dt
-        if scanClock < 0.12 then return end
-        scanClock = 0
-        local character = Player.Character
-        local hum = character and character:FindFirstChildOfClass("Humanoid")
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        if not hum or not root or hum.Health <= 0 or isInteractionBusy(character) then
-            removeAlignment()
-            clearTargetMarker()
-            if statusLabel then
-                statusLabel.Text = character and isInteractionBusy(character) and "●  TARGET: PAUSED" or "●  TARGET: WAITING"
-            end
-            return
-        end
-        local target = findTarget(character, root)
-        if target then
-            -- Visual target lock only; movement and camera remain under player control.
-            local targetModel = target:FindFirstAncestorOfClass("Model")
-            local targetHumanoid = targetModel and targetModel:FindFirstChildOfClass("Humanoid")
-            local distance = (target.Position - root.Position).Magnitude
-            updateTargetMarker(target, targetHumanoid, distance)
-            if statusLabel then statusLabel.Text = "●  TARGET: LOCKED" end
-        else
-            removeAlignment()
-            clearTargetMarker()
-            if statusLabel then statusLabel.Text = "●  TARGET: NO ENEMY" end
-        end
-    end)
 end
 
 local function stopApproach()
@@ -664,23 +508,17 @@ local function startGod()
 end
 
 local function cleanup()
-    stopTarget()
     stopGod()
     stopApproach()
     stopAntiStuck()
     stopESP()
     for _, connection in ipairs(connections) do disconnect(connection) end
     table.clear(connections)
-    removeAlignment()
-    ENV.ZIP_TARGET = nil
     ENV.ZIP_CLEANUP = nil
     ENV.ZIP_HUB = nil
 end
 
 ENV.ZIP_CLEANUP = cleanup
-ENV.ZIP_TARGET = function(value)
-    if value then startTarget() else stopTarget() end
-end
 
 local function create(class, props, parent)
     local object = Instance.new(class)
@@ -821,7 +659,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.6.2", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.6.3", 11, UDim2.new(1, -130, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(52, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -1337,23 +1175,13 @@ local visuals = makePage("Visuals")
 local settings = makePage("Settings")
 
 section(combat, "TARGET CONTROL")
-statusLabel = text(combat, "●  TARGET LOCK: OFF", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
-statusLabel.Size = UDim2.new(1, -4, 0, 20)
-autoTargetToggle = toggle(combat, "Target Lock", "Marks the nearest valid opponent and displays distance and health. Does not rotate your character or camera.", function(value)
-    config.autoTarget = value
-    if value then startTarget() else stopTarget() end
+info(combat, "Target Lock", "Temporarily disabled. This entry remains in the menu while the feature is being reworked.", "PAUSED")
+section(combat, "ESP CONTROL")
+getESPRangeValue = slider(combat, "ESP range", 50, 1000, config.espRange, function(value)
+    espRange = value
+    config.espRange = value
 end)
-section(combat, "TARGET OPTIONS")
-getMarkerHeightValue = slider(combat, "Marker height", 2, 12, config.targetMarkerHeight or 4, function(value)
-    targetMarkerHeight = value
-    config.targetMarkerHeight = value
-    if targetMarkerBillboard then targetMarkerBillboard.StudsOffset = Vector3.new(0, value, 0) end
-end)
-getRangeValue = slider(combat, "Target range", 50, 1000, config.targetRange, function(value)
-    targetRange = value
-    config.targetRange = value
-end)
-info(combat, "Camera-safe targeting", "Target Lock is visual only. It never writes camera properties or changes player movement.", "SAFE")
+info(combat, "ESP refresh", "ESP scans live opponents and rebuilds labels as new models appear.", "LIVE")
 enemyESPToggle = toggle(combat, "Enemy ESP", "Highlights valid opponents through walls. Client-side visual only.", function(value)
     config.enemyESP = value
     if value then startESP() else stopESP() end
@@ -1407,7 +1235,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.2 — Live ESP Refresh", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.3 — Live ESP Refresh", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
@@ -1431,15 +1259,13 @@ local function configAction(page, titleText, description, buttonText, callback)
 end
 
 local function syncConfigValues()
-    config.autoTarget = autoTargetToggle and autoTargetToggle.Get() or false
     config.recoveryMonitor = recoveryToggle and recoveryToggle.Get() or false
     config.autoApproach = movementAutoApproachToggle and movementAutoApproachToggle.Get() or false
     config.antiStuck = movementAntiStuckToggle and movementAntiStuckToggle.Get() or false
     config.enemyESP = enemyESPToggle and enemyESPToggle.Get() or false
     config.crosshairEnabled = crosshairToggle and crosshairToggle.Get() or false
     config.fpsMonitor = fpsToggle and fpsToggle.Get() or false
-    config.targetMarkerHeight = getMarkerHeightValue and getMarkerHeightValue() or targetMarkerHeight
-    config.targetRange = getRangeValue and getRangeValue() or targetRange
+    config.espRange = getESPRangeValue and getESPRangeValue() or espRange
     config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
     config.deviceMode = deviceMode
 end
@@ -1454,7 +1280,6 @@ end)
 configAction(configPage, "Load settings", "Read the saved configuration. Toggles apply now; slider values apply on next launch.", "LOAD", function()
     local ok, message = loadConfigFile()
     if ok then
-        if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
         if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
         if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
         if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
@@ -1470,11 +1295,10 @@ configAction(configPage, "Load settings", "Read the saved configuration. Toggles
 end)
 
 configAction(configPage, "Reset settings", "Restore default values and switch off active options.", "RESET", function()
-    config.autoTarget = false; config.recoveryMonitor = false
+    config.recoveryMonitor = false
     config.autoApproach = false; config.antiStuck = false; config.enemyESP = false
-    config.targetMarkerHeight = 4; config.targetRange = 500; config.autoLoad = true
+    config.espRange = 500; config.autoLoad = true
     config.crosshairEnabled = false; config.fpsMonitor = false
-    if autoTargetToggle then autoTargetToggle.Set(false) end
     if recoveryToggle then recoveryToggle.Set(false) end
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(false) end
     if movementAntiStuckToggle then movementAntiStuckToggle.Set(false) end
@@ -1522,7 +1346,6 @@ end
 
 if autoLoadToggle then autoLoadToggle.Set(config.autoLoad) end
 if config.autoLoad then
-    if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
     if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
     if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
     if crosshairToggle then crosshairToggle.Set(config.crosshairEnabled) end
@@ -1614,8 +1437,6 @@ keep(Player.CharacterAdded:Connect(function(character)
         local ready = character:WaitForChild("Head", 10)
         if ready then buildHeadPortrait(character) end
     end)
-    removeAlignment()
-    if statusLabel and targetEnabled then statusLabel.Text = "●  TARGET: RESPAWNING" end
 end))
 
 -- Build the portrait for the character already loaded when the hub starts.
@@ -1667,7 +1488,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.6.2 loaded")
+print("[ZIP ZIP ZIP HUB] v2.6.3 loaded")
 print("[ZIP ZIP ZIP HUB] Live ESP Refresh Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Animated companion initialized")
