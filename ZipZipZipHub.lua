@@ -1,0 +1,680 @@
+--[[
+    ZIP ZIP ZIP HUB v1.5
+    EMERALD EDITION
+    Giant Battles! | Place ID: 14683282032
+
+    Client-side utility UI.
+    Note: this script does not grant server-side invulnerability or bypass
+    server-authoritative game mechanics. Unverified game remotes are not called.
+]]
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Player = Players.LocalPlayer
+local ENV = (getgenv and getgenv()) or _G
+local BACKGROUND_ID = "rbxassetid://133518391270826"
+
+local C = {
+    green = Color3.fromRGB(75, 255, 170),
+    green2 = Color3.fromRGB(25, 180, 112),
+    dark = Color3.fromRGB(4, 12, 9),
+    panel = Color3.fromRGB(8, 24, 17),
+    card = Color3.fromRGB(12, 35, 25),
+    white = Color3.fromRGB(235, 250, 241),
+    muted = Color3.fromRGB(137, 170, 151),
+    red = Color3.fromRGB(255, 112, 120),
+    amber = Color3.fromRGB(255, 205, 105)
+}
+
+if ENV.ZIP_CLEANUP then pcall(ENV.ZIP_CLEANUP) end
+if ENV.ZIP_HUB then pcall(function() ENV.ZIP_HUB:Destroy() end) end
+
+local connections = {}
+local targetConnection
+local godConnection
+local targetEnabled = false
+local godEnabled = false
+local rotationSpeed = 14
+local targetRange = 500
+local minimized = false
+local currentHumanoid
+local currentRoot
+local savedAutoRotate
+local align
+local attachment
+local statusLabel
+local godStatusLabel
+local gui
+
+local function keep(connection)
+    table.insert(connections, connection)
+    return connection
+end
+
+local function disconnect(connection)
+    if connection then pcall(function() connection:Disconnect() end) end
+end
+
+local function removeAlignment()
+    if align then pcall(function() align:Destroy() end) end
+    if attachment then pcall(function() attachment:Destroy() end) end
+    align, attachment = nil, nil
+    if currentHumanoid and currentHumanoid.Parent and savedAutoRotate ~= nil then
+        pcall(function() currentHumanoid.AutoRotate = savedAutoRotate end)
+    end
+    currentHumanoid, currentRoot, savedAutoRotate = nil, nil, nil
+end
+
+local Team
+pcall(function()
+    Team = require(RS:WaitForChild("TitanCombat"):WaitForChild("Team"))
+end)
+
+local function foes()
+    if not Team or type(Team.foes) ~= "function" then return {} end
+    local ok, result = pcall(Team.foes)
+    if ok and type(result) == "table" then return result end
+    return {}
+end
+
+local function isInteractionBusy(character)
+    if not character then return true end
+    local flags = {"Ragdolled", "HandHeld", "SkyDrop", "TentacleHover", "Dash"}
+    for _, key in ipairs(flags) do
+        if character:GetAttribute(key) then return true end
+    end
+    local hold = character:GetAttribute("Hold")
+    local blocked = {
+        Struggle = true, Carried = true, Climb = true, Mantle = true,
+        PackFly = true, PackFlyBack = true, JumpLeap = true,
+        RunLeap = true, HandHold = true
+    }
+    return blocked[hold or ""] == true
+end
+
+local function findTarget(character, root)
+    local nearest, best = nil, targetRange
+    for _, model in ipairs(foes()) do
+        if typeof(model) == "Instance" and model:IsA("Model") and model ~= character then
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            local part = model:FindFirstChild("HumanoidRootPart")
+            if hum and part and hum.Health > 0
+                and not model:GetAttribute("Ragdolled")
+                and not model:GetAttribute("HandHeld") then
+                local delta = part.Position - root.Position
+                local distance = Vector3.new(delta.X, 0, delta.Z).Magnitude
+                if distance < best then
+                    nearest, best = part, distance
+                end
+            end
+        end
+    end
+    return nearest
+end
+
+local function faceTarget(humanoid, root, target)
+    if currentRoot ~= root or currentHumanoid ~= humanoid then
+        removeAlignment()
+        currentRoot, currentHumanoid = root, humanoid
+        savedAutoRotate = humanoid.AutoRotate
+
+        attachment = Instance.new("Attachment")
+        attachment.Name = "ZipTargetAttachment"
+        attachment.Parent = root
+
+        align = Instance.new("AlignOrientation")
+        align.Name = "ZipTargetRotation"
+        align.Mode = Enum.OrientationAlignmentMode.OneAttachment
+        align.Attachment0 = attachment
+        align.Responsiveness = rotationSpeed
+        align.MaxTorque = 100000000
+        align.RigidityEnabled = false
+        align.Parent = root
+    end
+
+    if not align or not align.Parent then return end
+    humanoid.AutoRotate = false
+    align.Responsiveness = rotationSpeed
+
+    local delta = target.Position - root.Position
+    delta = Vector3.new(delta.X, 0, delta.Z)
+    if delta.Magnitude > 0.01 then
+        align.CFrame = CFrame.lookAt(Vector3.zero, delta.Unit)
+    end
+end
+
+local function stopTarget()
+    targetEnabled = false
+    disconnect(targetConnection)
+    targetConnection = nil
+    removeAlignment()
+    if statusLabel then statusLabel.Text = "●  AUTO TARGET: OFF" end
+end
+
+local function startTarget()
+    stopTarget()
+    targetEnabled = true
+    if statusLabel then statusLabel.Text = "●  AUTO TARGET: SEARCHING" end
+    targetConnection = RunService.Heartbeat:Connect(function()
+        if not targetEnabled then return end
+        local character = Player.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 or isInteractionBusy(character) then
+            removeAlignment()
+            if statusLabel then
+                statusLabel.Text = isInteractionBusy(character) and "●  TARGET: PAUSED" or "●  TARGET: WAITING"
+            end
+            return
+        end
+        local target = findTarget(character, root)
+        if target then
+            faceTarget(hum, root, target)
+            if statusLabel then statusLabel.Text = "●  TARGET: LOCKED" end
+        else
+            removeAlignment()
+            if statusLabel then statusLabel.Text = "●  TARGET: NO ENEMY" end
+        end
+    end)
+end
+
+local function stopGod()
+    godEnabled = false
+    disconnect(godConnection)
+    godConnection = nil
+    if godStatusLabel then godStatusLabel.Text = "Status: monitor off" end
+end
+
+local function startGod()
+    stopGod()
+    godEnabled = true
+    if godStatusLabel then godStatusLabel.Text = "Status: monitoring local state" end
+    godConnection = RunService.Heartbeat:Connect(function()
+        if not godEnabled then return end
+        local character = Player.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        if not hum then
+            if godStatusLabel then godStatusLabel.Text = "Status: waiting for character" end
+        elseif hum.Health <= 0 then
+            if godStatusLabel then godStatusLabel.Text = "Status: character defeated" end
+        elseif character:GetAttribute("Ragdolled") then
+            if godStatusLabel then godStatusLabel.Text = "Status: ragdoll detected (server controlled)" end
+        else
+            if godStatusLabel then godStatusLabel.Text = "Status: character active" end
+        end
+    end)
+end
+
+local function cleanup()
+    stopTarget()
+    stopGod()
+    for _, connection in ipairs(connections) do disconnect(connection) end
+    table.clear(connections)
+    removeAlignment()
+    ENV.ZIP_TARGET = nil
+    ENV.ZIP_CLEANUP = nil
+    ENV.ZIP_HUB = nil
+end
+
+ENV.ZIP_CLEANUP = cleanup
+ENV.ZIP_TARGET = function(value)
+    if value then startTarget() else stopTarget() end
+end
+
+local function create(class, props, parent)
+    local object = Instance.new(class)
+    for key, value in pairs(props) do object[key] = value end
+    object.Parent = parent
+    return object
+end
+
+local function corner(object, radius)
+    create("UICorner", {CornerRadius = UDim.new(0, radius or 10)}, object)
+end
+
+local function outline(object, color, thickness, transparency)
+    return create("UIStroke", {
+        Color = color or C.green,
+        Thickness = thickness or 1,
+        Transparency = transparency or 0.35
+    }, object)
+end
+
+local function grad(object, a, b, rotation)
+    create("UIGradient", {
+        Color = ColorSequence.new(a, b),
+        Rotation = rotation or 90
+    }, object)
+end
+
+local function text(parent, value, size, pos, color, font)
+    return create("TextLabel", {
+        BackgroundTransparency = 1,
+        Text = value,
+        TextSize = size,
+        Position = pos,
+        Size = UDim2.new(1, 0, 0, size + 8),
+        TextColor3 = color or C.white,
+        Font = font or Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center
+    }, parent)
+end
+
+gui = create("ScreenGui", {
+    Name = "ZipZipZipHub",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+}, nil)
+
+local parentOk = pcall(function() gui.Parent = game:GetService("CoreGui") end)
+if not parentOk or not gui.Parent then
+    gui.Parent = Player:WaitForChild("PlayerGui")
+end
+ENV.ZIP_HUB = gui
+
+local main = create("Frame", {
+    Name = "MainWindow",
+    Size = UDim2.fromOffset(650, 430),
+    Position = UDim2.new(0.5, -325, 0.5, -215),
+    BackgroundColor3 = C.dark,
+    BorderSizePixel = 0,
+    ClipsDescendants = true
+}, gui)
+corner(main, 17)
+outline(main, C.green, 1.5, 0.18)
+grad(main, Color3.fromRGB(8, 29, 19), C.dark, 35)
+
+local uiScale = create("UIScale", {Scale = 1}, main)
+local function resizeUi()
+    local camera = Workspace.CurrentCamera
+    if not camera then return end
+    local viewport = camera.ViewportSize
+    uiScale.Scale = math.clamp(math.min(viewport.X / 710, viewport.Y / 490), 0.52, 1)
+end
+resizeUi()
+keep(Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(resizeUi))
+if Workspace.CurrentCamera then
+    keep(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(resizeUi))
+end
+
+create("ImageLabel", {
+    Name = "CustomBackground",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Image = BACKGROUND_ID,
+    ImageTransparency = 0.27,
+    ScaleType = Enum.ScaleType.Crop,
+    ZIndex = 0
+}, main)
+
+local shade = create("Frame", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.fromRGB(2, 12, 8),
+    BackgroundTransparency = 0.17,
+    BorderSizePixel = 0,
+    ZIndex = 1
+}, main)
+corner(shade, 17)
+
+local header = create("Frame", {
+    Size = UDim2.new(1, 0, 0, 76),
+    BackgroundColor3 = Color3.fromRGB(7, 37, 24),
+    BackgroundTransparency = 0.08,
+    BorderSizePixel = 0,
+    ZIndex = 2
+}, main)
+grad(header, Color3.fromRGB(12, 75, 45), Color3.fromRGB(4, 20, 14), 0)
+
+local title = text(header, "ZIP ZIP ZIP", 24, UDim2.fromOffset(20, 8), C.green, Enum.Font.GothamBlack)
+title.Size = UDim2.fromOffset(300, 30)
+local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
+sub.ZIndex = 3
+
+local version = text(header, "v1.5", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+version.Size = UDim2.fromOffset(42, 20)
+version.TextXAlignment = Enum.TextXAlignment.Center
+
+local function headButton(symbol, x)
+    local b = create("TextButton", {
+        Position = UDim2.new(1, x, 0, 22),
+        Size = UDim2.fromOffset(30, 30),
+        BackgroundColor3 = C.card,
+        Text = symbol,
+        TextColor3 = C.green,
+        TextSize = 19,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = false,
+        ZIndex = 5
+    }, header)
+    corner(b, 8)
+    outline(b, C.green, 1, 0.35)
+    return b
+end
+local minimize = headButton("-", -78)
+local close = headButton("x", -40)
+
+local sidebar = create("Frame", {
+    Position = UDim2.fromOffset(13, 90),
+    Size = UDim2.fromOffset(158, 326),
+    BackgroundColor3 = C.panel,
+    BackgroundTransparency = 0.06,
+    BorderSizePixel = 0,
+    ZIndex = 2
+}, main)
+corner(sidebar, 12)
+outline(sidebar, C.green, 1, 0.62)
+text(sidebar, "NAVIGATION", 10, UDim2.fromOffset(13, 8), C.muted, Enum.Font.GothamBold)
+
+local contentFrame = create("Frame", {
+    Position = UDim2.fromOffset(183, 90),
+    Size = UDim2.new(1, -196, 1, -104),
+    BackgroundColor3 = C.panel,
+    BackgroundTransparency = 0.05,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+    ZIndex = 2
+}, main)
+corner(contentFrame, 12)
+outline(contentFrame, C.green, 1, 0.62)
+
+local pages, tabButtons = {}, {}
+local function makePage(name)
+    local page = create("ScrollingFrame", {
+        Name = name,
+        Position = UDim2.fromOffset(12, 12),
+        Size = UDim2.new(1, -24, 1, -24),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = C.green,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        Visible = false,
+        ZIndex = 3
+    }, contentFrame)
+    local layout = create("UIListLayout", {
+        Padding = UDim.new(0, 9),
+        SortOrder = Enum.SortOrder.LayoutOrder
+    }, page)
+    keep(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        page.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 14)
+    end))
+    pages[name] = page
+    return page
+end
+
+local function section(page, name)
+    local item = text(page, string.upper(name), 11, UDim2.new(), C.green, Enum.Font.GothamBlack)
+    item.Size = UDim2.new(1, -4, 0, 25)
+    return item
+end
+
+local function card(page, name, description, height)
+    local frame = create("Frame", {
+        Size = UDim2.new(1, -5, 0, height or 64),
+        BackgroundColor3 = C.card,
+        BackgroundTransparency = 0.04,
+        BorderSizePixel = 0,
+        ZIndex = 4
+    }, page)
+    corner(frame, 10)
+    outline(frame, C.green, 1, 0.78)
+    local heading = text(frame, name, 13, UDim2.fromOffset(13, 6), C.white, Enum.Font.GothamBold)
+    heading.Size = UDim2.new(1, -82, 0, 22)
+    local desc = text(frame, description, 10, UDim2.fromOffset(13, 31), C.muted)
+    desc.Size = UDim2.new(1, -20, 0, 25)
+    desc.TextWrapped = true
+    return frame
+end
+
+local function toggle(page, name, description, callback)
+    local frame = card(page, name, description, 68)
+    local button = create("TextButton", {
+        Position = UDim2.new(1, -58, 0.5, -12),
+        Size = UDim2.fromOffset(43, 24),
+        BackgroundColor3 = Color3.fromRGB(38, 55, 45),
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 6
+    }, frame)
+    corner(button, 20)
+    local dot = create("Frame", {
+        Position = UDim2.fromOffset(3, 3),
+        Size = UDim2.fromOffset(18, 18),
+        BackgroundColor3 = C.white,
+        ZIndex = 7
+    }, button)
+    corner(dot, 20)
+    local enabled = false
+    local function set(value)
+        enabled = value == true
+        TweenService:Create(dot, TweenInfo.new(0.16), {
+            Position = enabled and UDim2.new(1, -21, 0, 3) or UDim2.fromOffset(3, 3),
+            BackgroundColor3 = enabled and C.green or C.white
+        }):Play()
+        TweenService:Create(button, TweenInfo.new(0.16), {
+            BackgroundColor3 = enabled and Color3.fromRGB(10, 125, 70) or Color3.fromRGB(38, 55, 45)
+        }):Play()
+        if callback then
+            local ok, err = pcall(callback, enabled)
+            if not ok then warn("[ZIP HUB] Toggle error:", err) end
+        end
+    end
+    button.MouseButton1Click:Connect(function() set(not enabled) end)
+    return {Set = set, Get = function() return enabled end}
+end
+
+local function info(page, name, description, tagText)
+    local frame = card(page, name, description, 64)
+    local tag = text(frame, tagText or "INFO", 9, UDim2.new(1, -58, 0, 7), C.green, Enum.Font.GothamBlack)
+    tag.Size = UDim2.fromOffset(48, 16)
+    tag.TextXAlignment = Enum.TextXAlignment.Center
+    return frame
+end
+
+local function slider(page, name, minValue, maxValue, initial, callback)
+    local frame = card(page, name, "Value: " .. tostring(initial), 76)
+    local valueLabel = frame:FindFirstChildWhichIsA("TextLabel")
+    local track = create("Frame", {
+        Position = UDim2.new(0, 13, 1, -19),
+        Size = UDim2.new(1, -26, 0, 5),
+        BackgroundColor3 = Color3.fromRGB(35, 58, 44),
+        BorderSizePixel = 0,
+        ZIndex = 5
+    }, frame)
+    corner(track, 5)
+    local fill = create("Frame", {
+        Size = UDim2.new((initial - minValue) / (maxValue - minValue), 0, 1, 0),
+        BackgroundColor3 = C.green,
+        BorderSizePixel = 0,
+        ZIndex = 6
+    }, track)
+    corner(fill, 5)
+    local knob = create("TextButton", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new((initial - minValue) / (maxValue - minValue), 0, 0.5, 0),
+        Size = UDim2.fromOffset(15, 15),
+        BackgroundColor3 = C.white,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 7
+    }, track)
+    corner(knob, 20)
+    local dragging = false
+    local value = initial
+    local function setFromX(x)
+        local alpha = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        value = math.floor((minValue + (maxValue - minValue) * alpha) + 0.5)
+        fill.Size = UDim2.new(alpha, 0, 1, 0)
+        knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+        frame:FindFirstChildWhichIsA("TextLabel").Text = name .. "  |  " .. tostring(value)
+        if callback then callback(value) end
+    end
+    knob.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true end
+    end)
+    keep(UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            setFromX(input.Position.X)
+        end
+    end))
+    keep(UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end))
+    return function() return value end
+end
+
+local combat = makePage("Combat")
+local god = makePage("God Mode")
+local movement = makePage("Movement")
+local farm = makePage("Farm")
+local objects = makePage("Objects")
+local visuals = makePage("Visuals")
+local settings = makePage("Settings")
+
+section(combat, "TARGET CONTROL")
+statusLabel = text(combat, "●  AUTO TARGET: OFF", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
+statusLabel.Size = UDim2.new(1, -4, 0, 20)
+toggle(combat, "Auto Target", "Smoothly turns your character toward the nearest valid foe.", function(value)
+    if value then startTarget() else stopTarget() end
+end)
+section(combat, "TARGET OPTIONS")
+slider(combat, "Rotation strength", 4, 30, rotationSpeed, function(value)
+    rotationSpeed = value
+    if align then align.Responsiveness = value end
+end)
+slider(combat, "Target range", 50, 1000, targetRange, function(value)
+    targetRange = value
+end)
+info(combat, "Shift Lock note", "The hub does not set CameraType, CameraSubject or camera CFrame. Test Shift Lock in-game; camera behavior can depend on the game's controller.")
+
+section(god, "LOCAL STATE MONITOR")
+godStatusLabel = text(god, "Status: monitor off", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
+godStatusLabel.Size = UDim2.new(1, -4, 0, 20)
+toggle(god, "Recovery monitor", "Displays local character state; does not alter server-owned health or ragdoll.", function(value)
+    if value then startGod() else stopGod() end
+end)
+info(god, "True God Mode", "Not available from a normal client-side script. Server-authoritative damage and immunity cannot be guaranteed.", "LIMIT")
+info(god, "Anti-ragdoll / anti-stun", "Disabled until a safe, verified game-specific recovery method is identified.", "INFO")
+
+section(movement, "MOVEMENT")
+info(movement, "Movement integration", "No unverified movement remotes or forced teleports are used.", "SAFE")
+info(movement, "Auto Approach", "Not enabled: a verified movement controller is still needed.", "WAIT")
+info(movement, "Anti-Stuck", "Not enabled: avoids changing your character position unexpectedly.", "WAIT")
+
+section(farm, "AUTOMATION")
+info(farm, "Auto Farm", "Not enabled: game objectives and valid interactions need to be verified.", "WAIT")
+info(farm, "Auto Collect", "No unknown remote calls are made.", "SAFE")
+info(farm, "Auto Recover", "Use the local state monitor to observe character state.", "INFO")
+
+section(objects, "WORLD INTERACTION")
+info(objects, "Grab Players", "HeftEvent was found, but its argument format is unknown. No guessed payload is sent.", "WAIT")
+info(objects, "Grab Vehicles", "Requires verified vehicle interaction logic.", "WAIT")
+info(objects, "Grab Buildings", "Requires verified object interaction logic.", "WAIT")
+
+section(visuals, "APPEARANCE")
+info(visuals, "Emerald glass theme", "Dark translucent panels, emerald outlines and soft gradients.", "ON")
+info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
+info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
+
+section(settings, "HUB SETTINGS")
+info(settings, "Version", "ZIP ZIP ZIP HUB v1.5 — Emerald Edition", "READY")
+info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
+info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
+
+local tabs = {
+    {"Combat", "COMBAT"}, {"God Mode", "GOD MODE"}, {"Movement", "MOVEMENT"},
+    {"Farm", "FARM"}, {"Objects", "OBJECTS"}, {"Visuals", "VISUALS"}, {"Settings", "SETTINGS"}
+}
+local function selectTab(name)
+    for tabName, page in pairs(pages) do page.Visible = tabName == name end
+    for tabName, button in pairs(tabButtons) do
+        local selected = tabName == name
+        button.BackgroundColor3 = selected and Color3.fromRGB(10, 90, 53) or Color3.fromRGB(9, 29, 20)
+        button.TextColor3 = selected and C.green or C.white
+        local line = button:FindFirstChildOfClass("UIStroke")
+        if line then
+            line.Transparency = selected and 0.12 or 0.8
+            line.Thickness = selected and 1.5 or 1
+        end
+    end
+end
+
+for index, data in ipairs(tabs) do
+    local name, caption = data[1], data[2]
+    local button = create("TextButton", {
+        Name = "Tab_" .. name,
+        Position = UDim2.fromOffset(8, 35 + (index - 1) * 39),
+        Size = UDim2.new(1, -16, 0, 33),
+        BackgroundColor3 = Color3.fromRGB(9, 29, 20),
+        Text = "   " .. caption,
+        TextColor3 = C.white,
+        TextSize = 11,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false,
+        ZIndex = 4
+    }, sidebar)
+    corner(button, 8)
+    outline(button, C.green, 1, 0.8)
+    tabButtons[name] = button
+    button.MouseButton1Click:Connect(function() selectTab(name) end)
+end
+selectTab("Combat")
+
+local footer = text(sidebar, "●  SYSTEM READY", 9, UDim2.new(0, 12, 1, -24), C.green, Enum.Font.GothamBold)
+footer.Size = UDim2.new(1, -20, 0, 15)
+
+-- Dragging starts only on the unused header area, not on the window buttons.
+local dragging, dragStart, startPosition = false, nil, nil
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local x = input.Position.X
+        if x < minimize.AbsolutePosition.X then
+            dragging = true
+            dragStart = input.Position
+            startPosition = main.Position
+        end
+    end
+end)
+keep(UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(
+            startPosition.X.Scale, startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+        )
+    end
+end))
+keep(UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end))
+
+minimize.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    sidebar.Visible = not minimized
+    contentFrame.Visible = not minimized
+    TweenService:Create(main, TweenInfo.new(0.22), {
+        Size = minimized and UDim2.fromOffset(270, 76) or UDim2.fromOffset(650, 430)
+    }):Play()
+end)
+
+close.MouseButton1Click:Connect(function()
+    cleanup()
+    if gui then gui:Destroy() end
+end)
+
+keep(Player.CharacterAdded:Connect(function()
+    removeAlignment()
+    if statusLabel and targetEnabled then statusLabel.Text = "●  TARGET: RESPAWNING" end
+end))
+
+print("[ZIP ZIP ZIP HUB] v1.5 loaded")
+print("[ZIP ZIP ZIP HUB] Emerald Edition")
+print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
