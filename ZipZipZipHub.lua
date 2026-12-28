@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true, deviceMode = "AUTO"}
+local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -43,11 +43,21 @@ local targetConnection
 local godConnection
 local targetEnabled = false
 local godEnabled = false
+local approachEnabled = false
+local antiStuckEnabled = false
+local approachConnection
+local antiStuckConnection
+local approachAccumulator = 0
+local stuckTimer = 0
+local lastJumpAt = 0
+local lastApproachGoal
 local rotationSpeed = 14
 local targetRange = 500
 local deviceMode = (UIS.TouchEnabled and not UIS.KeyboardEnabled) and "PHONE" or "PC"
 local autoTargetToggle
 local recoveryToggle
+local movementAutoApproachToggle
+local movementAntiStuckToggle
 local autoLoadToggle
 local getRotationValue
 local getRangeValue
@@ -221,6 +231,89 @@ local function startTarget()
     end)
 end
 
+local function stopApproach()
+    approachEnabled = false
+    disconnect(approachConnection)
+    approachConnection = nil
+    approachAccumulator = 0
+    lastApproachGoal = nil
+    local character = Player.Character
+    local hum = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if hum and root then
+        pcall(function() hum:MoveTo(root.Position) end)
+    end
+end
+
+local function startApproach()
+    stopApproach()
+    approachEnabled = true
+    approachConnection = RunService.Heartbeat:Connect(function(dt)
+        if not approachEnabled then return end
+        approachAccumulator += dt
+        if approachAccumulator < 0.18 then return end
+        approachAccumulator = 0
+        local character = Player.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 or isInteractionBusy(character) then
+            lastApproachGoal = nil
+            return
+        end
+        local target = findTarget(character, root)
+        if not target then
+            lastApproachGoal = nil
+            return
+        end
+        local offset = root.Position - target.Position
+        local flat = Vector3.new(offset.X, 0, offset.Z)
+        if flat.Magnitude <= 7 then
+            lastApproachGoal = nil
+            pcall(function() hum:MoveTo(root.Position) end)
+            return
+        end
+        local goal = target.Position + flat.Unit * 6
+        if not lastApproachGoal or (goal - lastApproachGoal).Magnitude >= 2 then
+            lastApproachGoal = goal
+            pcall(function() hum:MoveTo(goal) end)
+        end
+    end)
+end
+
+local function stopAntiStuck()
+    antiStuckEnabled = false
+    disconnect(antiStuckConnection)
+    antiStuckConnection = nil
+    stuckTimer = 0
+end
+
+local function startAntiStuck()
+    stopAntiStuck()
+    antiStuckEnabled = true
+    antiStuckConnection = RunService.Heartbeat:Connect(function(dt)
+        if not antiStuckEnabled then return end
+        local character = Player.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 or isInteractionBusy(character)
+            or hum.FloorMaterial == Enum.Material.Air or hum.MoveDirection.Magnitude < 0.15 then
+            stuckTimer = 0
+            return
+        end
+        local horizontalSpeed = Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z).Magnitude
+        if horizontalSpeed < 0.65 then
+            stuckTimer += dt
+            if stuckTimer >= 1.6 and (os.clock() - lastJumpAt) >= 3 then
+                lastJumpAt = os.clock()
+                stuckTimer = 0
+                pcall(function() hum.Jump = true end)
+            end
+        else
+            stuckTimer = 0
+        end
+    end)
+end
+
 local function stopGod()
     godEnabled = false
     disconnect(godConnection)
@@ -251,6 +344,8 @@ end
 local function cleanup()
     stopTarget()
     stopGod()
+    stopApproach()
+    stopAntiStuck()
     for _, connection in ipairs(connections) do disconnect(connection) end
     table.clear(connections)
     removeAlignment()
@@ -379,7 +474,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v1.7", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v1.8", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(42, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -618,10 +713,16 @@ end)
 info(god, "True God Mode", "Not available from a normal client-side script. Server-authoritative damage and immunity cannot be guaranteed.", "LIMIT")
 info(god, "Anti-ragdoll / anti-stun", "Disabled until a safe, verified game-specific recovery method is identified.", "INFO")
 
-section(movement, "MOVEMENT")
-info(movement, "Movement integration", "No unverified movement remotes or forced teleports are used.", "SAFE")
-info(movement, "Auto Approach", "Not enabled: a verified movement controller is still needed.", "WAIT")
-info(movement, "Anti-Stuck", "Not enabled: avoids changing your character position unexpectedly.", "WAIT")
+section(movement, "MOVEMENT ASSIST")
+info(movement, "How it works", "Auto Approach walks toward the nearest valid foe and stops nearby. Anti-Stuck only tries a small jump if you are actively moving but blocked.", "SAFE")
+movementAutoApproachToggle = toggle(movement, "Auto Approach", "Walk toward the nearest valid enemy; pauses during grabs, ragdoll and other busy states.", function(value)
+    config.autoApproach = value
+    if value then startApproach() else stopApproach() end
+end)
+movementAntiStuckToggle = toggle(movement, "Anti-Stuck", "Detects being blocked while you are moving and tries a jump. No teleporting.", function(value)
+    config.antiStuck = value
+    if value then startAntiStuck() else stopAntiStuck() end
+end)
 
 section(farm, "AUTOMATION")
 info(farm, "Auto Farm", "Not enabled: game objectives and valid interactions need to be verified.", "WAIT")
@@ -639,7 +740,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v1.7 — Emerald Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v1.8 — Emerald Edition", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
@@ -736,6 +837,7 @@ if autoLoadToggle then autoLoadToggle.Set(config.autoLoad) end
 if config.autoLoad then
     if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
     if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
+    -- Movement toggles are initialized after their controls are created below.
 end
 
 for index, data in ipairs(tabs) do
@@ -759,6 +861,11 @@ for index, data in ipairs(tabs) do
     button.MouseButton1Click:Connect(function() selectTab(name) end)
 end
 selectTab("Combat")
+if config.autoLoad then
+    -- Find the newly-created movement controls by their callback-backed setters.
+    if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
+    if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
+end
 
 local footer = text(sidebar, "●  SYSTEM READY", 9, UDim2.fromOffset(12, 350), C.green, Enum.Font.GothamBold)
 footer.Size = UDim2.new(1, -20, 0, 15)
@@ -849,6 +956,6 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v1.7 loaded")
+print("[ZIP ZIP ZIP HUB] v1.8 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
