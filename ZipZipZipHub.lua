@@ -508,7 +508,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v1.9", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.0", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(42, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -560,12 +560,149 @@ local contentFrame = create("Frame", {
 corner(contentFrame, 12)
 outline(contentFrame, C.green, 1, 0.62)
 
+-- v2.0: live head-only companion. Keeps the player's head and accessories
+-- attached to the head; body parts and body accessories are never displayed.
+local helperPanel = create("Frame", {
+    Name = "CompanionPanel",
+    Position = UDim2.fromOffset(9, 8),
+    Size = UDim2.new(1, -18, 0, 76),
+    BackgroundColor3 = Color3.fromRGB(3, 18, 13),
+    BackgroundTransparency = 0.08,
+    BorderSizePixel = 0,
+    ZIndex = 8
+}, contentFrame)
+corner(helperPanel, 11)
+outline(helperPanel, C.green, 1.2, 0.28)
+
+local portrait = create("ViewportFrame", {
+    Name = "HeadPortrait",
+    Position = UDim2.fromOffset(5, 5),
+    Size = UDim2.fromOffset(66, 66),
+    BackgroundColor3 = Color3.fromRGB(5, 30, 21),
+    BackgroundTransparency = 0.08,
+    BorderSizePixel = 0,
+    ZIndex = 9
+}, helperPanel)
+corner(portrait, 9)
+outline(portrait, C.green, 1, 0.35)
+local portraitWorld = Instance.new("WorldModel")
+portraitWorld.Parent = portrait
+local portraitCamera = Instance.new("Camera")
+portraitCamera.FieldOfView = 34
+portraitCamera.Parent = portrait
+portrait.CurrentCamera = portraitCamera
+
+local helperName = text(helperPanel, "ZIP COMPANION  /  ONLINE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
+helperName.Size = UDim2.new(1, -90, 0, 15)
+helperName.ZIndex = 10
+local helperLine = text(helperPanel, "Привет! Я рядом, если понадобится помощь ♡", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
+helperLine.Size = UDim2.new(1, -92, 0, 38)
+helperLine.TextWrapped = true
+helperLine.TextYAlignment = Enum.TextYAlignment.Top
+helperLine.ZIndex = 10
+local helperMouth = text(portrait, "ᴗ", 13, UDim2.new(0.5, -8, 1, -19), C.green, Enum.Font.GothamBlack)
+helperMouth.Size = UDim2.fromOffset(16, 16)
+helperMouth.TextXAlignment = Enum.TextXAlignment.Center
+helperMouth.ZIndex = 12
+
+local function buildHeadPortrait(character)
+    if not character or not character.Parent then return end
+    local sourceHead = character:FindFirstChild("Head")
+    if not sourceHead or not sourceHead:IsA("BasePart") then return end
+    portraitWorld:ClearAllChildren()
+    local model = Instance.new("Model")
+    model.Name = "HeadOnlyPortrait"
+    local head = sourceHead:Clone()
+    head.Anchored = true
+    head.CanCollide = false
+    head.Parent = model
+
+    local headAttachments = {}
+    for _, item in ipairs(sourceHead:GetChildren()) do
+        if item:IsA("Attachment") then headAttachments[item.Name] = true end
+    end
+
+    for _, accessory in ipairs(character:GetChildren()) do
+        if accessory:IsA("Accessory") then
+            local handle = accessory:FindFirstChild("Handle")
+            local keepAccessory = false
+            if handle and handle:IsA("BasePart") then
+                local weld = handle:FindFirstChildWhichIsA("Weld")
+                if weld and ((weld.Part0 == sourceHead) or (weld.Part1 == sourceHead)) then
+                    keepAccessory = true
+                end
+                for _, attachmentPoint in ipairs(handle:GetChildren()) do
+                    if attachmentPoint:IsA("Attachment") and headAttachments[attachmentPoint.Name] then
+                        keepAccessory = true
+                        break
+                    end
+                end
+            end
+            if keepAccessory then
+                local copy = accessory:Clone()
+                for _, part in ipairs(copy:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.Anchored = true
+                        part.CanCollide = false
+                    elseif part:IsA("Script") or part:IsA("LocalScript") then
+                        part:Destroy()
+                    end
+                end
+                copy.Parent = model
+            end
+        end
+    end
+
+    for _, item in ipairs(model:GetDescendants()) do
+        if item:IsA("BasePart") then
+            item.Anchored = true
+            item.CanCollide = false
+        end
+    end
+    model.Parent = portraitWorld
+    local boxCF, boxSize = model:GetBoundingBox()
+    local center = boxCF.Position
+    local distance = math.max(boxSize.X, boxSize.Y, boxSize.Z) * 2.35
+    portraitCamera.CFrame = CFrame.new(center + Vector3.new(0, 0, distance), center)
+end
+
+local function helperTalk(message, speaking)
+    if not helperLine or not helperLine.Parent then return end
+    helperLine.Text = message
+    helperMouth.Text = speaking and "ᴗ" or "﹏"
+    if speaking then
+        task.spawn(function()
+            for _ = 1, 4 do
+                if not helperMouth.Parent then return end
+                helperMouth.Text = "ᴗ"
+                task.wait(0.13)
+                if not helperMouth.Parent then return end
+                helperMouth.Text = "◡"
+                task.wait(0.13)
+            end
+            if helperMouth.Parent then helperMouth.Text = "﹏" end
+        end)
+    end
+end
+
+local helperPhrases = {
+    Combat = "Боевой раздел! Здесь находятся настройки отслеживания целей и ESP.",
+    ["God Mode"] = "Здесь можно следить за состоянием персонажа. Серверные ограничения я не обхожу.",
+    Movement = "Раздел движения. Новые функции добавим, когда проверим их безопасность.",
+    Farm = "Автоматизация пока ожидает проверки игровых механик.",
+    Objects = "Здесь собраны взаимодействия с объектами. Неизвестные команды не отправляем.",
+    Visuals = "Визуальные настройки! Изумрудная тема — моя любимая.",
+    Settings = "Настройки хаба. Здесь можно посмотреть информацию и параметры интерфейса.",
+    Config = "Вкладка конфигурации: сохраняй и загружай свои настройки."
+}
+
 local pages, tabButtons = {}, {}
+local function makePage(name)
 local function makePage(name)
     local page = create("ScrollingFrame", {
         Name = name,
-        Position = UDim2.fromOffset(12, 12),
-        Size = UDim2.new(1, -24, 1, -24),
+        Position = UDim2.fromOffset(12, 92),
+        Size = UDim2.new(1, -24, 1, -104),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 5,
@@ -645,7 +782,7 @@ local function toggle(page, name, description, callback)
             if not ok then warn("[ZIP HUB] Toggle error:", err) end
         end
     end
-    button.MouseButton1Click:Connect(function() set(not enabled) end)
+    button.MouseButton1Click:Connect(function()\n        set(not enabled)\n        helperTalk(name .. (enabled and " — включено! ♡" or " — выключено."), true)\n    end)
     return {Set = set, Get = function() return enabled end}
 end
 
@@ -693,7 +830,7 @@ local function slider(page, name, minValue, maxValue, initial, callback)
         fill.Size = UDim2.new(alpha, 0, 1, 0)
         knob.Position = UDim2.new(alpha, 0, 0.5, 0)
         frame:FindFirstChildWhichIsA("TextLabel").Text = name .. "  |  " .. tostring(value)
-        if callback then callback(value) end
+        if callback then callback(value) end\n        helperTalk(name .. ": " .. tostring(value) .. ". Настройка обновлена.", true)
     end
     knob.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true end
@@ -772,7 +909,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v1.9 — Camera-safe Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.0 — Companion Edition", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
@@ -862,6 +999,7 @@ local tabs = {
     {"Config", "CONFIG"}
 }
 local function selectTab(name)
+    helperTalk(helperPhrases[name] or "Раздел открыт. Осматривайся, я здесь ♡", true)
     for tabName, page in pairs(pages) do page.Visible = tabName == name end
     for tabName, button in pairs(tabButtons) do
         local selected = tabName == name
@@ -903,6 +1041,7 @@ for index, data in ipairs(tabs) do
     button.MouseButton1Click:Connect(function() selectTab(name) end)
 end
 selectTab("Combat")
+helperTalk("Привет! Я твоя помощница в Zip Zip Zip Hub. Выбирай вкладку — я всё подскажу ♡", true)
 if config.autoLoad then
     -- Find the newly-created movement controls by their callback-backed setters.
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
@@ -952,10 +1091,18 @@ close.MouseButton1Click:Connect(function()
     if gui then gui:Destroy() end
 end)
 
-keep(Player.CharacterAdded:Connect(function()
+keep(Player.CharacterAdded:Connect(function(character)
+    task.spawn(function()\n        local ready = character:WaitForChild("Head", 10)\n        if ready then buildHeadPortrait(character) end\n    end)
     removeAlignment()
     if statusLabel and targetEnabled then statusLabel.Text = "●  TARGET: RESPAWNING" end
 end))
+
+-- Build the portrait for the character already loaded when the hub starts.
+task.spawn(function()
+    local character = Player.Character or Player.CharacterAdded:Wait()
+    local ready = character:WaitForChild("Head", 10)
+    if ready then buildHeadPortrait(character) end
+end)
 
 -- Startup device-mode chooser.
 local chooser = create("Frame", {
@@ -999,6 +1146,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v1.9 loaded")
-print("[ZIP ZIP ZIP HUB] Emerald Edition")
+print("[ZIP ZIP ZIP HUB] v2.0 loaded")
+print("[ZIP ZIP ZIP HUB] Emerald Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
+print("[ZIP ZIP ZIP HUB] Head-only companion initialized")
