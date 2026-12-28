@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v1.5
+    ZIP ZIP ZIP HUB v1.6
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -14,10 +14,14 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
+local CONFIG_FILE = "ZipZipZipHub_Config.json"
+local config = {autoTarget = false, recoveryMonitor = false, rotationSpeed = 14, targetRange = 500, autoLoad = true}
+local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
     green = Color3.fromRGB(75, 255, 170),
@@ -41,6 +45,12 @@ local targetEnabled = false
 local godEnabled = false
 local rotationSpeed = 14
 local targetRange = 500
+local autoTargetToggle
+local recoveryToggle
+local autoLoadToggle
+local getRotationValue
+local getRangeValue
+local configStatusLabel
 local minimized = false
 local currentHumanoid
 local currentRoot
@@ -74,6 +84,30 @@ local Team
 pcall(function()
     Team = require(RS:WaitForChild("TitanCombat"):WaitForChild("Team"))
 end)
+
+local function loadConfigFile()
+    if not configStorageAvailable then return false, "Executor file APIs unavailable" end
+    local ok, result = pcall(function()
+        if not isfile(CONFIG_FILE) then return nil end
+        return HttpService:JSONDecode(readfile(CONFIG_FILE))
+    end)
+    if not ok then return false, "Could not read config: " .. tostring(result) end
+    if type(result) == "table" then
+        for key, default in pairs(config) do
+            if result[key] ~= nil and type(result[key]) == type(default) then config[key] = result[key] end
+        end
+    end
+    return true, "Configuration loaded"
+end
+
+local function saveConfigFile()
+    if not configStorageAvailable then return false, "Executor file APIs unavailable" end
+    local ok, err = pcall(function()
+        writefile(CONFIG_FILE, HttpService:JSONEncode(config))
+    end)
+    if not ok then return false, "Save failed: " .. tostring(err) end
+    return true, "Saved to " .. CONFIG_FILE
+end
 
 local function foes()
     if not Team or type(Team.foes) ~= "function" then return {} end
@@ -531,6 +565,7 @@ local function slider(page, name, minValue, maxValue, initial, callback)
 end
 
 local combat = makePage("Combat")
+local configPage = makePage("Config")
 local god = makePage("God Mode")
 local movement = makePage("Movement")
 local farm = makePage("Farm")
@@ -541,23 +576,27 @@ local settings = makePage("Settings")
 section(combat, "TARGET CONTROL")
 statusLabel = text(combat, "●  AUTO TARGET: OFF", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
 statusLabel.Size = UDim2.new(1, -4, 0, 20)
-toggle(combat, "Auto Target", "Smoothly turns your character toward the nearest valid foe.", function(value)
+autoTargetToggle = toggle(combat, "Auto Target", "Smoothly turns your character toward the nearest valid foe.", function(value)
+    config.autoTarget = value
     if value then startTarget() else stopTarget() end
 end)
 section(combat, "TARGET OPTIONS")
-slider(combat, "Rotation strength", 4, 30, rotationSpeed, function(value)
+getRotationValue = slider(combat, "Rotation strength", 4, 30, config.rotationSpeed, function(value)
     rotationSpeed = value
+    config.rotationSpeed = value
     if align then align.Responsiveness = value end
 end)
-slider(combat, "Target range", 50, 1000, targetRange, function(value)
+getRangeValue = slider(combat, "Target range", 50, 1000, config.targetRange, function(value)
     targetRange = value
+    config.targetRange = value
 end)
 info(combat, "Shift Lock note", "The hub does not set CameraType, CameraSubject or camera CFrame. Test Shift Lock in-game; camera behavior can depend on the game's controller.")
 
 section(god, "LOCAL STATE MONITOR")
 godStatusLabel = text(god, "Status: monitor off", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
 godStatusLabel.Size = UDim2.new(1, -4, 0, 20)
-toggle(god, "Recovery monitor", "Displays local character state; does not alter server-owned health or ragdoll.", function(value)
+recoveryToggle = toggle(god, "Recovery monitor", "Displays local character state; does not alter server-owned health or ragdoll.", function(value)
+    config.recoveryMonitor = value
     if value then startGod() else stopGod() end
 end)
 info(god, "True God Mode", "Not available from a normal client-side script. Server-authoritative damage and immunity cannot be guaranteed.", "LIMIT")
@@ -584,13 +623,82 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v1.5 — Emerald Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v1.6 — Emerald Edition", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
+section(configPage, "CONFIGURATION")
+configStatusLabel = text(configPage, "Storage: checking...", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
+configStatusLabel.Size = UDim2.new(1, -4, 0, 20)
+
+local function configAction(page, titleText, description, buttonText, callback)
+    local frame = card(page, titleText, description, 70)
+    local button = create("TextButton", {
+        Position = UDim2.new(1, -100, 0.5, -14), Size = UDim2.fromOffset(88, 28),
+        BackgroundColor3 = Color3.fromRGB(10, 100, 59), Text = buttonText,
+        TextColor3 = C.white, TextSize = 10, Font = Enum.Font.GothamBold,
+        AutoButtonColor = true, ZIndex = 7
+    }, frame)
+    corner(button, 8)
+    outline(button, C.green, 1, 0.35)
+    button.MouseButton1Click:Connect(callback)
+    return button
+end
+
+local function syncConfigValues()
+    config.autoTarget = autoTargetToggle and autoTargetToggle.Get() or false
+    config.recoveryMonitor = recoveryToggle and recoveryToggle.Get() or false
+    config.rotationSpeed = getRotationValue and getRotationValue() or rotationSpeed
+    config.targetRange = getRangeValue and getRangeValue() or targetRange
+    config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
+end
+
+configAction(configPage, "Save settings", "Save toggles and slider values to a local JSON file.", "SAVE", function()
+    syncConfigValues()
+    local ok, message = saveConfigFile()
+    configStatusLabel.Text = (ok and "Saved: " or "Error: ") .. message
+    configStatusLabel.TextColor3 = ok and C.green or C.red
+end)
+
+configAction(configPage, "Load settings", "Read the saved configuration and apply it immediately.", "LOAD", function()
+    local ok, message = loadConfigFile()
+    if ok then
+        if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
+        if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
+        configStatusLabel.Text = "Loaded. Slider values apply after reload."
+        configStatusLabel.TextColor3 = C.green
+    else
+        configStatusLabel.Text = message
+        configStatusLabel.TextColor3 = C.red
+    end
+end)
+
+configAction(configPage, "Reset settings", "Restore default values and switch off active options.", "RESET", function()
+    config.autoTarget = false; config.recoveryMonitor = false
+    config.rotationSpeed = 14; config.targetRange = 500; config.autoLoad = true
+    if autoTargetToggle then autoTargetToggle.Set(false) end
+    if recoveryToggle then recoveryToggle.Set(false) end
+    configStatusLabel.Text = "Defaults restored. Reload to reset sliders."
+    configStatusLabel.TextColor3 = C.amber
+end)
+
+autoLoadToggle = toggle(configPage, "Auto-load on launch", "Automatically apply the saved toggles when the hub starts.", function(value)
+    config.autoLoad = value
+end)
+
+if configStorageAvailable then
+    local loaded, message = loadConfigFile()
+    configStatusLabel.Text = loaded and "Storage: local file available" or ("Storage: " .. message)
+    configStatusLabel.TextColor3 = loaded and C.green or C.amber
+else
+    configStatusLabel.Text = "Storage: Xeno file APIs unavailable"
+    configStatusLabel.TextColor3 = C.amber
+end
+
 local tabs = {
     {"Combat", "COMBAT"}, {"God Mode", "GOD MODE"}, {"Movement", "MOVEMENT"},
-    {"Farm", "FARM"}, {"Objects", "OBJECTS"}, {"Visuals", "VISUALS"}, {"Settings", "SETTINGS"}
+    {"Farm", "FARM"}, {"Objects", "OBJECTS"}, {"Visuals", "VISUALS"}, {"Settings", "SETTINGS"},
+    {"Config", "CONFIG"}
 }
 local function selectTab(name)
     for tabName, page in pairs(pages) do page.Visible = tabName == name end
@@ -604,6 +712,12 @@ local function selectTab(name)
             line.Thickness = selected and 1.5 or 1
         end
     end
+end
+
+if autoLoadToggle then autoLoadToggle.Set(config.autoLoad) end
+if config.autoLoad then
+    if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
+    if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
 end
 
 for index, data in ipairs(tabs) do
@@ -675,6 +789,6 @@ keep(Player.CharacterAdded:Connect(function()
     if statusLabel and targetEnabled then statusLabel.Text = "●  TARGET: RESPAWNING" end
 end))
 
-print("[ZIP ZIP ZIP HUB] v1.5 loaded")
+print("[ZIP ZIP ZIP HUB] v1.6 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
