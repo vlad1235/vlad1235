@@ -782,7 +782,10 @@ local function toggle(page, name, description, callback)
             if not ok then warn("[ZIP HUB] Toggle error:", err) end
         end
     end
-    button.MouseButton1Click:Connect(function()\n        set(not enabled)\n        helperTalk(name .. (enabled and " — включено! ♡" or " — выключено."), true)\n    end)
+    button.MouseButton1Click:Connect(function()
+        set(not enabled)
+        helperTalk(name .. (enabled and " — включено! ♡" or " — выключено."), true)
+    end)
     return {Set = set, Get = function() return enabled end}
 end
 
@@ -830,7 +833,8 @@ local function slider(page, name, minValue, maxValue, initial, callback)
         fill.Size = UDim2.new(alpha, 0, 1, 0)
         knob.Position = UDim2.new(alpha, 0, 0.5, 0)
         frame:FindFirstChildWhichIsA("TextLabel").Text = name .. "  |  " .. tostring(value)
-        if callback then callback(value) end\n        helperTalk(name .. ": " .. tostring(value) .. ". Настройка обновлена.", true)
+        if callback then callback(value) end
+        helperTalk(name .. ": " .. tostring(value) .. ". Настройка обновлена.", true)
     end
     knob.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = true end
@@ -1092,7 +1096,10 @@ close.MouseButton1Click:Connect(function()
 end)
 
 keep(Player.CharacterAdded:Connect(function(character)
-    task.spawn(function()\n        local ready = character:WaitForChild("Head", 10)\n        if ready then buildHeadPortrait(character) end\n    end)
+    task.spawn(function()
+        local ready = character:WaitForChild("Head", 10)
+        if ready then buildHeadPortrait(character) end
+    end)
     removeAlignment()
     if statusLabel and targetEnabled then statusLabel.Text = "●  TARGET: RESPAWNING" end
 end))
