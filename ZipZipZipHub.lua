@@ -508,7 +508,7 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.0", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.1", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(42, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
 
@@ -560,155 +560,89 @@ local contentFrame = create("Frame", {
 corner(contentFrame, 12)
 outline(contentFrame, C.green, 1, 0.62)
 
--- v2.0: live head-only companion. Keeps the player's head and accessories
--- attached to the head; body parts and body accessories are never displayed.
-local helperPanel = create("Frame", {
-    Name = "CompanionPanel",
-    Position = UDim2.fromOffset(9, 8),
-    Size = UDim2.new(1, -18, 0, 76),
-    BackgroundColor3 = Color3.fromRGB(3, 18, 13),
-    BackgroundTransparency = 0.08,
-    BorderSizePixel = 0,
-    ZIndex = 8
-}, contentFrame)
-corner(helperPanel, 11)
-outline(helperPanel, C.green, 1.2, 0.28)
-
-local portrait = create("ViewportFrame", {
-    Name = "HeadPortrait",
-    Position = UDim2.fromOffset(5, 5),
-    Size = UDim2.fromOffset(66, 66),
-    BackgroundColor3 = Color3.fromRGB(5, 30, 21),
-    BackgroundTransparency = 0.08,
-    BorderSizePixel = 0,
-    ZIndex = 9
-}, helperPanel)
-corner(portrait, 9)
-outline(portrait, C.green, 1, 0.35)
-local portraitWorld = Instance.new("WorldModel")
-portraitWorld.Parent = portrait
-local portraitCamera = Instance.new("Camera")
-portraitCamera.FieldOfView = 34
-portraitCamera.Parent = portrait
-portrait.CurrentCamera = portraitCamera
-
-local helperName = text(helperPanel, "ZIP COMPANION  /  ONLINE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
-helperName.Size = UDim2.new(1, -90, 0, 15)
-helperName.ZIndex = 10
-local helperLine = text(helperPanel, "Привет! Я рядом, если понадобится помощь ♡", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
-helperLine.Size = UDim2.new(1, -92, 0, 38)
-helperLine.TextWrapped = true
-helperLine.TextYAlignment = Enum.TextYAlignment.Top
-helperLine.ZIndex = 10
-local helperMouth = text(portrait, "ᴗ", 13, UDim2.new(0.5, -8, 1, -19), C.green, Enum.Font.GothamBlack)
-helperMouth.Size = UDim2.fromOffset(16, 16)
-helperMouth.TextXAlignment = Enum.TextXAlignment.Center
-helperMouth.ZIndex = 12
-local helperBlink = create("Frame", {
-    Name = "BlinkOverlay",
-    Position = UDim2.new(0.5, -19, 0.43, -2),
-    Size = UDim2.fromOffset(38, 3),
-    BackgroundColor3 = Color3.fromRGB(2, 12, 9),
-    BackgroundTransparency = 0.08,
-    BorderSizePixel = 0,
-    Visible = false,
-    ZIndex = 13
-}, portrait)
-corner(helperBlink, 4)
-
-task.spawn(function()
-    while gui and gui.Parent do
-        task.wait(math.random(3, 6))
-        if not gui or not gui.Parent then break end
-        helperBlink.Visible = true
-        TweenService:Create(helperBlink, TweenInfo.new(0.07), {
-            Size = UDim2.fromOffset(38, 9)
-        }):Play()
-        task.wait(0.11)
-        if not helperBlink.Parent then break end
-        helperBlink.Visible = false
-        helperBlink.Size = UDim2.fromOffset(38, 3)
-    end
-end)
-
-local function buildHeadPortrait(character)
-    if not character or not character.Parent then return end
-    local sourceHead = character:FindFirstChild("Head")
-    if not sourceHead or not sourceHead:IsA("BasePart") then return end
-    portraitWorld:ClearAllChildren()
-    local model = Instance.new("Model")
-    model.Name = "HeadOnlyPortrait"
-    local head = sourceHead:Clone()
-    head.Anchored = true
-    head.CanCollide = false
-    head.Parent = model
-
-    local headAttachments = {}
-    for _, item in ipairs(sourceHead:GetChildren()) do
-        if item:IsA("Attachment") then headAttachments[item.Name] = true end
-    end
-
-    for _, accessory in ipairs(character:GetChildren()) do
-        if accessory:IsA("Accessory") then
-            local handle = accessory:FindFirstChild("Handle")
-            local keepAccessory = false
-            if handle and handle:IsA("BasePart") then
-                local weld = handle:FindFirstChildWhichIsA("Weld")
-                if weld and ((weld.Part0 == sourceHead) or (weld.Part1 == sourceHead)) then
-                    keepAccessory = true
+-- v2.0: fail-safe head-only companion. If ViewportFrame is unsupported,
+-- the menu still loads and the dialogue panel falls back to a simple portrait.
+local helperPanel, helperLine, helperMouth, portraitWorld, portraitCamera
+local function helperTalk(message, speaking)
+    if helperLine and helperLine.Parent then helperLine.Text = message end
+    if helperMouth and helperMouth.Parent then
+        helperMouth.Text = speaking and "ᴗ" or "﹏"
+        if speaking then
+            task.spawn(function()
+                for _ = 1, 4 do
+                    if not helperMouth or not helperMouth.Parent then return end
+                    helperMouth.Text = "ᴗ"
+                    task.wait(0.13)
+                    if not helperMouth or not helperMouth.Parent then return end
+                    helperMouth.Text = "◡"
+                    task.wait(0.13)
                 end
-                for _, attachmentPoint in ipairs(handle:GetChildren()) do
-                    if attachmentPoint:IsA("Attachment") and headAttachments[attachmentPoint.Name] then
-                        keepAccessory = true
-                        break
-                    end
-                end
-            end
-            if keepAccessory then
-                local copy = accessory:Clone()
-                for _, part in ipairs(copy:GetDescendants()) do
-                    if part:IsA("BasePart") then
-                        part.Anchored = true
-                        part.CanCollide = false
-                    elseif part:IsA("Script") or part:IsA("LocalScript") then
-                        part:Destroy()
-                    end
-                end
-                copy.Parent = model
-            end
+                if helperMouth and helperMouth.Parent then helperMouth.Text = "﹏" end
+            end)
         end
     end
-
-    for _, item in ipairs(model:GetDescendants()) do
-        if item:IsA("BasePart") then
-            item.Anchored = true
-            item.CanCollide = false
-        end
-    end
-    model.Parent = portraitWorld
-    local boxCF, boxSize = model:GetBoundingBox()
-    local center = boxCF.Position
-    local distance = math.max(boxSize.X, boxSize.Y, boxSize.Z) * 2.35
-    portraitCamera.CFrame = CFrame.new(center + Vector3.new(0, 0, -distance), center)
 end
 
-local function helperTalk(message, speaking)
-    if not helperLine or not helperLine.Parent then return end
-    helperLine.Text = message
-    helperMouth.Text = speaking and "ᴗ" or "﹏"
-    if speaking then
-        task.spawn(function()
-            for _ = 1, 4 do
-                if not helperMouth.Parent then return end
-                helperMouth.Text = "ᴗ"
-                task.wait(0.13)
-                if not helperMouth.Parent then return end
-                helperMouth.Text = "◡"
-                task.wait(0.13)
+local function buildHeadPortrait(character)
+    if not portraitWorld or not portraitCamera then return end
+    pcall(function()
+        if not character or not character.Parent then return end
+        local sourceHead = character:FindFirstChild("Head")
+        if not sourceHead or not sourceHead:IsA("BasePart") then return end
+        portraitWorld:ClearAllChildren()
+        local model = Instance.new("Model")
+        model.Name = "HeadOnlyPortrait"
+        local head = sourceHead:Clone()
+        head.Anchored = true
+        head.CanCollide = false
+        head.Parent = model
+
+        local headAttachments = {}
+        for _, item in ipairs(sourceHead:GetChildren()) do
+            if item:IsA("Attachment") then headAttachments[item.Name] = true end
+        end
+        for _, accessory in ipairs(character:GetChildren()) do
+            if accessory:IsA("Accessory") then
+                local handle = accessory:FindFirstChild("Handle")
+                local keepAccessory = false
+                if handle and handle:IsA("BasePart") then
+                    local weld = handle:FindFirstChildWhichIsA("Weld")
+                    if weld and (weld.Part0 == sourceHead or weld.Part1 == sourceHead) then
+                        keepAccessory = true
+                    end
+                    for _, point in ipairs(handle:GetChildren()) do
+                        if point:IsA("Attachment") and headAttachments[point.Name] then
+                            keepAccessory = true
+                            break
+                        end
+                    end
+                end
+                if keepAccessory then
+                    local copy = accessory:Clone()
+                    for _, part in ipairs(copy:GetDescendants()) do
+                        if part:IsA("BasePart") then
+                            part.Anchored = true
+                            part.CanCollide = false
+                        elseif part:IsA("Script") or part:IsA("LocalScript") then
+                            part:Destroy()
+                        end
+                    end
+                    copy.Parent = model
+                end
             end
-            if helperMouth.Parent then helperMouth.Text = "﹏" end
-        end)
-    end
+        end
+        for _, item in ipairs(model:GetDescendants()) do
+            if item:IsA("BasePart") then
+                item.Anchored = true
+                item.CanCollide = false
+            end
+        end
+        model.Parent = portraitWorld
+        local boxCF, boxSize = model:GetBoundingBox()
+        local center = boxCF.Position
+        local distance = math.max(boxSize.X, boxSize.Y, boxSize.Z) * 2.35
+        portraitCamera.CFrame = CFrame.new(center + Vector3.new(0, 0, -distance), center)
+    end)
 end
 
 local helperPhrases = {
@@ -721,6 +655,93 @@ local helperPhrases = {
     Settings = "Настройки хаба. Здесь можно посмотреть информацию и параметры интерфейса.",
     Config = "Вкладка конфигурации: сохраняй и загружай свои настройки."
 }
+
+local companionOk, companionError = pcall(function()
+    helperPanel = create("Frame", {
+        Name = "CompanionPanel",
+        Position = UDim2.fromOffset(9, 8),
+        Size = UDim2.new(1, -18, 0, 76),
+        BackgroundColor3 = Color3.fromRGB(3, 18, 13),
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ZIndex = 8
+    }, contentFrame)
+    corner(helperPanel, 11)
+    outline(helperPanel, C.green, 1.2, 0.28)
+
+    local portrait = create("ViewportFrame", {
+        Name = "HeadPortrait",
+        Position = UDim2.fromOffset(5, 5),
+        Size = UDim2.fromOffset(66, 66),
+        BackgroundColor3 = Color3.fromRGB(5, 30, 21),
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ZIndex = 9
+    }, helperPanel)
+    corner(portrait, 9)
+    outline(portrait, C.green, 1, 0.35)
+    portraitWorld = Instance.new("WorldModel")
+    portraitWorld.Parent = portrait
+    portraitCamera = Instance.new("Camera")
+    portraitCamera.FieldOfView = 34
+    portraitCamera.Parent = portrait
+    portrait.CurrentCamera = portraitCamera
+
+    helperMouth = text(portrait, "﹏", 13, UDim2.new(0.5, -8, 1, -19), C.green, Enum.Font.GothamBlack)
+    helperMouth.Size = UDim2.fromOffset(16, 16)
+    helperMouth.TextXAlignment = Enum.TextXAlignment.Center
+    helperMouth.ZIndex = 12
+
+    local blink = create("Frame", {
+        Name = "BlinkOverlay",
+        Position = UDim2.new(0.5, -19, 0.43, -2),
+        Size = UDim2.fromOffset(38, 3),
+        BackgroundColor3 = Color3.fromRGB(2, 12, 9),
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 13
+    }, portrait)
+    corner(blink, 4)
+    task.spawn(function()
+        while gui and gui.Parent and blink.Parent do
+            task.wait(math.random(3, 6))
+            if not blink.Parent then break end
+            blink.Visible = true
+            task.wait(0.11)
+            if not blink.Parent then break end
+            blink.Visible = false
+        end
+    end)
+
+    local helperName = text(helperPanel, "ZIP COMPANION  /  ONLINE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
+    helperName.Size = UDim2.new(1, -90, 0, 15)
+    helperName.ZIndex = 10
+    helperLine = text(helperPanel, "Привет! Я рядом, если понадобится помощь ♡", 11, UDim2.fromOffset(80, 27), C.white, Enum.Font.GothamMedium)
+    helperLine.Size = UDim2.new(1, -92, 0, 38)
+    helperLine.TextWrapped = true
+    helperLine.TextYAlignment = Enum.TextYAlignment.Top
+    helperLine.ZIndex = 10
+end)
+if not companionOk then
+    warn("[ZIP HUB] Companion UI fallback: " .. tostring(companionError))
+    pcall(function() if helperPanel then helperPanel:Destroy() end end)
+    helperPanel = create("Frame", {
+        Name = "CompanionPanelFallback",
+        Position = UDim2.fromOffset(9, 8),
+        Size = UDim2.new(1, -18, 0, 76),
+        BackgroundColor3 = Color3.fromRGB(3, 18, 13),
+        BorderSizePixel = 0,
+        ZIndex = 8
+    }, contentFrame)
+    corner(helperPanel, 11)
+    outline(helperPanel, C.green, 1, 0.28)
+    helperMouth = text(helperPanel, "♡", 28, UDim2.fromOffset(10, 12), C.green, Enum.Font.GothamBlack)
+    helperMouth.Size = UDim2.fromOffset(55, 48)
+    helperLine = text(helperPanel, "ZIP COMPANION  •  Я рядом!", 11, UDim2.fromOffset(80, 19), C.white, Enum.Font.GothamMedium)
+    helperLine.Size = UDim2.new(1, -90, 0, 40)
+    helperLine.TextWrapped = true
+end
 
 local pages, tabButtons = {}, {}
 local function makePage(name)
@@ -938,7 +959,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.0 — Companion Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.1 — Safe Companion Edition", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
@@ -1178,7 +1199,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.0 loaded")
-print("[ZIP ZIP ZIP HUB] Emerald Companion Edition")
+print("[ZIP ZIP ZIP HUB] v2.1 loaded")
+print("[ZIP ZIP ZIP HUB] Emerald Safe Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Head-only companion initialized")
