@@ -86,8 +86,9 @@ local gui
 local crosshairFrame
 local fpsLabel
 local fpsEnabled = false
-local fallbackFoeCache = {}
-local fallbackFoeCacheAt = 0
+local fallbackFoeCandidates = setmetatable({}, {__mode = "k"})
+local fallbackFoeSeeded = false
+local espRescanRequested = false
 
 local function keep(connection)
     table.insert(connections, connection)
@@ -191,6 +192,7 @@ end
 
 local function startESP()
     stopESP()
+    seedFallbackCandidates()
     espEnabled = true
     if espStatusLabel then
         espStatusLabel.Text = "ESP: SCANNING..."
@@ -200,8 +202,9 @@ local function startESP()
     espConnection = RunService.Heartbeat:Connect(function(dt)
         if not espEnabled then return end
         espAccumulator += dt
-        if espAccumulator < 0.35 then return end
+        if not espRescanRequested and espAccumulator < 0.25 then return end
         espAccumulator = 0
+        espRescanRequested = false
 
         local ok, err = pcall(function()
             local seen = {}
@@ -214,7 +217,7 @@ local function startESP()
                     and model ~= character and model.Parent then
                     local humanoid = model:FindFirstChildOfClass("Humanoid")
                     local root = getModelRoot(model)
-                    if humanoid and humanoid.Health > 0 and root then
+                    if humanoid and humanoid.Health > 0 and root and root:IsDescendantOf(Workspace) then
                         local distance = localRoot and (root.Position - localRoot.Position).Magnitude or 0
                         if not localRoot or distance <= targetRange then
                             seen[model] = true
@@ -330,58 +333,62 @@ foes = function()
         end
     end
 
+    -- Ask the game's own team module on EVERY pass. This list is never cached,
+    -- so freshly spawned opponents and replacements are picked up immediately.
     if Team and type(Team.foes) == "function" then
         local ok, result = pcall(Team.foes)
         if not ok then ok, result = pcall(Team.foes, Team) end
         if ok and result ~= nil then add(result) end
     end
 
-    -- Fallback: if the game's Team module returns nothing usable, scan NPC
-    -- models only (never player characters) so ESP/Target Lock still function.
-    if #output == 0 then
-        local now = os.clock()
-        if now - fallbackFoeCacheAt < 1 then
-            for _, cached in ipairs(fallbackFoeCache) do
-                if cached and cached.Parent then add(cached) end
-            end
-        else
-            local function addNPC(model)
-                if model and model:IsA("Model") and model.Parent
-                    and not Players:GetPlayerFromCharacter(model)
-                    and model ~= Player.Character
-                    and model:FindFirstChildOfClass("Humanoid")
-                    and getModelRoot(model)
-                    and not seenModels[model] then
-                    seenModels[model] = true
-                    output[#output + 1] = model
-                end
-            end
-
-            local containerNames = {"NPCs", "Titans", "Enemies", "Mobs", "Creatures", "Units", "Entities"}
-            for _, containerName in ipairs(containerNames) do
-                local container = Workspace:FindFirstChild(containerName, true)
-                if container then
-                    if container:IsA("Model") then addNPC(container) end
-                    for _, child in ipairs(container:GetDescendants()) do
-                        if child:IsA("Model") then addNPC(child) end
-                    end
-                end
-            end
-
-            if #output == 0 then
-                for _, child in ipairs(Workspace:GetDescendants()) do
-                    if child:IsA("Model") then addNPC(child) end
-                    if #output >= 120 then break end
-                end
-            end
-            fallbackFoeCache = table.clone(output)
-            fallbackFoeCacheAt = now
+    -- Merge a live Workspace candidate registry as a fallback for NPC/titan
+    -- models not returned by Team.foes(). Candidates are added by DescendantAdded
+    -- and revalidated every scan, so dead/removed models cannot stay stale.
+    for model in pairs(fallbackFoeCandidates) do
+        if not model or not model.Parent then
+            fallbackFoeCandidates[model] = nil
+        elseif model ~= Player.Character
+            and not Players:GetPlayerFromCharacter(model)
+            and model:FindFirstChildOfClass("Humanoid")
+            and getModelRoot(model) then
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then add(model) end
         end
     end
 
     return output
 end
 
+local function registerFallbackCandidate(instance)
+    if not instance then return end
+    local model = instance:IsA("Model") and instance
+        or instance:FindFirstAncestorOfClass("Model")
+    if model and model ~= Player.Character and model.Parent then
+        fallbackFoeCandidates[model] = true
+    end
+end
+
+local function seedFallbackCandidates()
+    if fallbackFoeSeeded then return end
+    fallbackFoeSeeded = true
+    for _, instance in ipairs(Workspace:GetDescendants()) do
+        if instance:IsA("Model") then
+            registerFallbackCandidate(instance)
+        end
+    end
+end
+
+-- Keep the fallback registry current even while ESP is toggled off.
+keep(Workspace.DescendantAdded:Connect(function(instance)
+    registerFallbackCandidate(instance)
+    espRescanRequested = true
+end))
+keep(Workspace.DescendantRemoving:Connect(function(instance)
+    if instance:IsA("Model") then
+        fallbackFoeCandidates[instance] = nil
+    end
+    espRescanRequested = true
+end))
 local function clearTargetMarker()
     if targetMarkerHighlight then pcall(function() targetMarkerHighlight:Destroy() end) end
     if targetMarkerBillboard then pcall(function() targetMarkerBillboard:Destroy() end) end
@@ -1383,7 +1390,7 @@ info(objects, "Grab Buildings", "Requires verified object interaction logic.", "
 section(visuals, "LIVE OVERLAY")
 espStatusLabel = text(visuals, "ESP: OFF", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
 espStatusLabel.Size = UDim2.new(1, -4, 0, 20)
-info(visuals, "Enemy ESP labels", "Highlights targets and shows name, distance, current HP and max HP. Uses the Target Range slider.", "LIVE")
+info(visuals, "Enemy ESP labels", "Refreshes every 0.25s and immediately rescans when models spawn or disappear. Rebuilds labels after deaths and respawns.", "LIVE")
 crosshairToggle = toggle(visuals, "Center crosshair", "Displays a small emerald crosshair while the hub window is hidden. It does not aim or move the camera.", function(value)
     config.crosshairEnabled = value
     if crosshairFrame then crosshairFrame.Visible = value and not main.Visible end
