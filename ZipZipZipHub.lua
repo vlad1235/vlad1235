@@ -109,6 +109,9 @@ local function saveConfigFile()
     return true, "Saved to " .. CONFIG_FILE
 end
 
+-- Read saved values before building sliders and toggles.
+if configStorageAvailable then loadConfigFile() end
+
 local function foes()
     if not Team or type(Team.foes) ~= "function" then return {} end
     local ok, result = pcall(Team.foes)
@@ -660,7 +663,7 @@ configAction(configPage, "Save settings", "Save toggles and slider values to a l
     configStatusLabel.TextColor3 = ok and C.green or C.red
 end)
 
-configAction(configPage, "Load settings", "Read the saved configuration and apply it immediately.", "LOAD", function()
+configAction(configPage, "Load settings", "Read the saved configuration. Toggles apply now; slider values apply on next launch.", "LOAD", function()
     local ok, message = loadConfigFile()
     if ok then
         if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
@@ -678,7 +681,8 @@ configAction(configPage, "Reset settings", "Restore default values and switch of
     config.rotationSpeed = 14; config.targetRange = 500; config.autoLoad = true
     if autoTargetToggle then autoTargetToggle.Set(false) end
     if recoveryToggle then recoveryToggle.Set(false) end
-    configStatusLabel.Text = "Defaults restored. Reload to reset sliders."
+    local saved, saveMessage = saveConfigFile()
+    configStatusLabel.Text = saved and "Defaults restored and saved." or "Defaults restored in memory; " .. saveMessage
     configStatusLabel.TextColor3 = C.amber
 end)
 
