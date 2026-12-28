@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v2.5
+    ZIP ZIP ZIP HUB v2.6
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -20,7 +20,7 @@ local Player = Players.LocalPlayer
 local ENV = (getgenv and getgenv()) or _G
 local BACKGROUND_ID = "rbxassetid://133518391270826"
 local CONFIG_FILE = "ZipZipZipHub_Config.json"
-local config = {autoTarget = false, recoveryMonitor = false, targetRange = 500, targetMarkerHeight = 4, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, enemyESP = false}
+local config = {autoTarget = false, recoveryMonitor = false, targetRange = 500, targetMarkerHeight = 4, autoLoad = true, deviceMode = "AUTO", autoApproach = false, antiStuck = false, enemyESP = false, crosshairEnabled = false, fpsMonitor = false}
 local configStorageAvailable = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
 
 local C = {
@@ -51,55 +51,28 @@ local espConnection
 local espEnabled = false
 local espHighlights = {}
 local espAccumulator = 0
-local approachAccumulator = 0
-local stuckTimer = 0
-local lastJumpAt = 0
-local lastApproachGoal
-local targetRange = 500
-local targetMarkerHeight = 4
-local targetMarkerHighlight
-local targetMarkerBillboard
-local targetMarkerLabel
-local targetMarkerTarget
-local deviceMode = (UIS.TouchEnabled and not UIS.KeyboardEnabled) and "PHONE" or "PC"
-local autoTargetToggle
-local recoveryToggle
-local movementAutoApproachToggle
-local movementAntiStuckToggle
-local enemyESPToggle
-local autoLoadToggle
-local getMarkerHeightValue
-local getRangeValue
-local configStatusLabel
-local minimized = false
-local currentHumanoid
-local currentRoot
-local savedAutoRotate
-local align
-local attachment
-local statusLabel
-local godStatusLabel
-local gui
+local espStatusLabel
 
-local function keep(connection)
-    table.insert(connections, connection)
-    return connection
-end
-
-local function disconnect(connection)
-    if connection then pcall(function() connection:Disconnect() end) end
-end
-
-local foes
-
-local function removeAlignment()
-    -- v1.9: no forced rotation or camera/controller interference.
-    currentHumanoid, currentRoot, savedAutoRotate = nil, nil, nil
+local function getModelRoot(model)
+    if not model or not model:IsA("Model") then return nil end
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    local root = model.PrimaryPart
+        or (humanoid and humanoid.RootPart)
+        or model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChild("UpperTorso")
+        or model:FindFirstChild("Torso")
+        or model:FindFirstChild("Head")
+    return root and root:IsA("BasePart") and root or nil
 end
 
 local function clearESP()
-    for model, highlight in pairs(espHighlights) do
-        if highlight then pcall(function() highlight:Destroy() end) end
+    for model, entry in pairs(espHighlights) do
+        if type(entry) == "table" then
+            if entry.highlight then pcall(function() entry.highlight:Destroy() end) end
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+        elseif entry then
+            pcall(function() entry:Destroy() end)
+        end
         espHighlights[model] = nil
     end
 end
@@ -110,43 +83,134 @@ local function stopESP()
     espConnection = nil
     espAccumulator = 0
     clearESP()
+    if espStatusLabel then
+        espStatusLabel.Text = "ESP: OFF"
+        espStatusLabel.TextColor3 = C.muted
+    end
+end
+
+local function createESPEntry(model, root)
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ZipEnemyESP"
+    highlight.Adornee = model
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillColor = C.green
+    highlight.OutlineColor = C.white
+    highlight.FillTransparency = 0.84
+    highlight.OutlineTransparency = 0.06
+    highlight.Parent = model
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ZipEnemyESPInfo"
+    billboard.Adornee = root
+    billboard.Size = UDim2.fromOffset(154, 38)
+    billboard.StudsOffset = Vector3.new(0, 3.6, 0)
+    billboard.AlwaysOnTop = true
+    billboard.LightInfluence = 0
+    billboard.MaxDistance = math.max(targetRange + 100, 150)
+    billboard.Parent = root
+
+    local label = Instance.new("TextLabel")
+    label.Name = "EnemyInfo"
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundColor3 = C.dark
+    label.BackgroundTransparency = 0.12
+    label.BorderSizePixel = 0
+    label.TextColor3 = C.green
+    label.TextStrokeTransparency = 0.75
+    label.TextSize = 10
+    label.Font = Enum.Font.GothamBold
+    label.TextWrapped = true
+    label.TextXAlignment = Enum.TextXAlignment.Center
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.Parent = billboard
+
+    local round = Instance.new("UICorner")
+    round.CornerRadius = UDim.new(0, 7)
+    round.Parent = label
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = C.green
+    stroke.Thickness = 1
+    stroke.Transparency = 0.22
+    stroke.Parent = label
+
+    return {highlight = highlight, billboard = billboard, label = label, root = root}
 end
 
 local function startESP()
     stopESP()
     espEnabled = true
+    if espStatusLabel then
+        espStatusLabel.Text = "ESP: SCANNING..."
+        espStatusLabel.TextColor3 = C.amber
+    end
+
     espConnection = RunService.Heartbeat:Connect(function(dt)
         if not espEnabled then return end
         espAccumulator += dt
-        if espAccumulator < 0.4 then return end
+        if espAccumulator < 0.35 then return end
         espAccumulator = 0
-        local seen = {}
-        local character = Player.Character
-        for _, model in ipairs(foes()) do
-            if typeof(model) == "Instance" and model:IsA("Model") and model ~= character then
-                local hum = model:FindFirstChildOfClass("Humanoid")
-                local root = model:FindFirstChild("HumanoidRootPart")
-                if hum and root and hum.Health > 0 then
-                    seen[model] = true
-                    if not espHighlights[model] then
-                        local h = Instance.new("Highlight")
-                        h.Name = "ZipEnemyESP"
-                        h.Adornee = model
-                        h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        h.FillColor = C.green
-                        h.OutlineColor = C.white
-                        h.FillTransparency = 0.82
-                        h.OutlineTransparency = 0.08
-                        h.Parent = model
-                        espHighlights[model] = h
+
+        local ok, err = pcall(function()
+            local seen = {}
+            local count = 0
+            local character = Player.Character
+            local localRoot = character and getModelRoot(character)
+
+            for _, model in ipairs(foes()) do
+                if typeof(model) == "Instance" and model:IsA("Model")
+                    and model ~= character and model.Parent then
+                    local humanoid = model:FindFirstChildOfClass("Humanoid")
+                    local root = getModelRoot(model)
+                    if humanoid and humanoid.Health > 0 and root then
+                        local distance = localRoot and (root.Position - localRoot.Position).Magnitude or 0
+                        if not localRoot or distance <= targetRange then
+                            seen[model] = true
+                            count += 1
+
+                            local entry = espHighlights[model]
+                            if not entry or not entry.highlight or not entry.highlight.Parent then
+                                entry = createESPEntry(model, root)
+                                espHighlights[model] = entry
+                            end
+
+                            if entry.highlight then entry.highlight.Adornee = model end
+                            if entry.billboard then
+                                entry.billboard.Adornee = root
+                                if entry.billboard.Parent ~= root then entry.billboard.Parent = root end
+                                entry.billboard.MaxDistance = math.max(targetRange + 100, 150)
+                            end
+                            if entry.label then
+                                local health = math.max(0, math.floor(humanoid.Health + 0.5))
+                                local maxHealth = math.max(1, math.floor(humanoid.MaxHealth + 0.5))
+                                local shortName = string.sub(model.Name, 1, 18)
+                                entry.label.Text = string.format("%s  •  %dm\nHP  %d / %d",
+                                    shortName, math.floor(distance + 0.5), health, maxHealth)
+                            end
+                            entry.root = root
+                        end
                     end
                 end
             end
-        end
-        for model, highlight in pairs(espHighlights) do
-            if not seen[model] or not model.Parent then
-                if highlight then pcall(function() highlight:Destroy() end) end
-                espHighlights[model] = nil
+
+            for model, entry in pairs(espHighlights) do
+                if not seen[model] or not model.Parent then
+                    if entry.highlight then pcall(function() entry.highlight:Destroy() end) end
+                    if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+                    espHighlights[model] = nil
+                end
+            end
+
+            if espStatusLabel then
+                espStatusLabel.Text = string.format("ESP: ON  •  %d TARGETS", count)
+                espStatusLabel.TextColor3 = C.green
+            end
+        end)
+        if not ok then
+            warn("[ZIP HUB] ESP scan error: " .. tostring(err))
+            if espStatusLabel then
+                espStatusLabel.Text = "ESP: SCAN ERROR — RETRYING"
+                espStatusLabel.TextColor3 = C.red
             end
         end
     end)
@@ -187,10 +251,74 @@ targetRange = config.targetRange
 targetMarkerHeight = config.targetMarkerHeight or 4
 
 foes = function()
-    if not Team or type(Team.foes) ~= "function" then return {} end
-    local ok, result = pcall(Team.foes)
-    if ok and type(result) == "table" then return result end
-    return {}
+    local output, seenModels, seenTables = {}, {}, {}
+
+    local function add(value)
+        if typeof(value) == "Instance" then
+            local model
+            if value:IsA("Model") then
+                model = value
+            elseif value:IsA("BasePart") then
+                model = value:FindFirstAncestorOfClass("Model")
+            elseif value:IsA("Folder") then
+                for _, child in ipairs(value:GetDescendants()) do
+                    if child:IsA("Model") then add(child) end
+                end
+            end
+            if model and model.Parent and not seenModels[model] then
+                seenModels[model] = true
+                output[#output + 1] = model
+            end
+        elseif type(value) == "table" and not seenTables[value] then
+            seenTables[value] = true
+            for key, item in pairs(value) do
+                if typeof(key) == "Instance" and item == true then add(key) end
+                add(item)
+            end
+        end
+    end
+
+    if Team and type(Team.foes) == "function" then
+        local ok, result = pcall(Team.foes)
+        if not ok then ok, result = pcall(Team.foes, Team) end
+        if ok and result ~= nil then add(result) end
+    end
+
+    -- Fallback: if the game's Team module returns nothing usable, scan NPC
+    -- models only (never player characters) so ESP/Target Lock still function.
+    if #output == 0 then
+        local function addNPC(model)
+            if model and model:IsA("Model") and model.Parent
+                and not Players:GetPlayerFromCharacter(model)
+                and model ~= Player.Character
+                and model:FindFirstChildOfClass("Humanoid")
+                and getModelRoot(model)
+                and not seenModels[model] then
+                seenModels[model] = true
+                output[#output + 1] = model
+            end
+        end
+
+        local containerNames = {"NPCs", "Titans", "Enemies", "Mobs", "Creatures", "Units", "Entities"}
+        for _, containerName in ipairs(containerNames) do
+            local container = Workspace:FindFirstChild(containerName, true)
+            if container then
+                if container:IsA("Model") then addNPC(container) end
+                for _, child in ipairs(container:GetDescendants()) do
+                    if child:IsA("Model") then addNPC(child) end
+                end
+            end
+        end
+
+        if #output == 0 then
+            for _, child in ipairs(Workspace:GetDescendants()) do
+                if child:IsA("Model") then addNPC(child) end
+                if #output >= 120 then break end
+            end
+        end
+    end
+
+    return output
 end
 
 local function clearTargetMarker()
@@ -290,7 +418,7 @@ local function findTarget(character, root)
     for _, model in ipairs(foes()) do
         if typeof(model) == "Instance" and model:IsA("Model") and model ~= character then
             local hum = model:FindFirstChildOfClass("Humanoid")
-            local part = model:FindFirstChild("HumanoidRootPart")
+            local part = getModelRoot(model)
             if hum and part and hum.Health > 0
                 and not model:GetAttribute("Ragdolled")
                 and not model:GetAttribute("HandHeld") then
@@ -539,6 +667,30 @@ if not parentOk or not gui.Parent then
 end
 ENV.ZIP_HUB = gui
 
+crosshairFrame = create("Frame", {
+    Name = "ZipCrosshair",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(22, 22),
+    BackgroundTransparency = 1,
+    Visible = config.crosshairEnabled == true,
+    ZIndex = 50
+}, gui)
+local function crosshairLine(position, size)
+    create("Frame", {
+        Position = position,
+        Size = size,
+        BackgroundColor3 = C.green,
+        BorderSizePixel = 0,
+        ZIndex = 51
+    }, crosshairFrame)
+end
+crosshairLine(UDim2.fromOffset(10, 0), UDim2.fromOffset(2, 6))
+crosshairLine(UDim2.fromOffset(10, 16), UDim2.fromOffset(2, 6))
+crosshairLine(UDim2.fromOffset(0, 10), UDim2.fromOffset(6, 2))
+crosshairLine(UDim2.fromOffset(16, 10), UDim2.fromOffset(6, 2))
+crosshairLine(UDim2.fromOffset(9, 9), UDim2.fromOffset(4, 4))
+
 local main = create("Frame", {
     Name = "MainWindow",
     Size = UDim2.fromOffset(650, 430),
@@ -601,9 +753,27 @@ title.Size = UDim2.fromOffset(300, 30)
 local sub = text(header, "H U B   /   E M E R A L D   E D I T I O N", 10, UDim2.fromOffset(22, 43), C.muted, Enum.Font.GothamBold)
 sub.ZIndex = 3
 
-local version = text(header, "v2.1", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
+local version = text(header, "v2.6", 11, UDim2.new(1, -115, 0, 27), C.green, Enum.Font.GothamBold)
 version.Size = UDim2.fromOffset(42, 20)
 version.TextXAlignment = Enum.TextXAlignment.Center
+
+fpsEnabled = config.fpsMonitor == true
+fpsLabel = text(header, "FPS --", 9, UDim2.new(1, -205, 0, 29), C.muted, Enum.Font.GothamBold)
+fpsLabel.Size = UDim2.fromOffset(74, 16)
+fpsLabel.TextXAlignment = Enum.TextXAlignment.Right
+fpsLabel.Visible = fpsEnabled
+local fpsElapsed, fpsFrames = 0, 0
+keep(RunService.RenderStepped:Connect(function(dt)
+    fpsElapsed += dt
+    fpsFrames += 1
+    if fpsElapsed >= 0.5 then
+        if fpsLabel and fpsLabel.Parent and fpsEnabled then
+            local fps = math.floor(fpsFrames / math.max(fpsElapsed, 0.001) + 0.5)
+            fpsLabel.Text = "FPS  " .. tostring(fps)
+        end
+        fpsElapsed, fpsFrames = 0, 0
+    end
+end))
 
 local function headButton(symbol, x)
     local b = create("TextButton", {
@@ -655,8 +825,10 @@ outline(contentFrame, C.green, 1, 0.62)
 
 -- v2.4: silent companion. The portrait keeps its idle blink animation,
 -- while its caption stays fixed and it never reacts with speech bubbles.
-local helperPanel, helperLine, helperMouth, portraitWorld, portraitCamera, portraitFallback
-local helperSpeechId, helperLastSpeech, helperLastText = 0, 0, ""
+local helperPanel, helperLine, portraitWorld, portraitCamera, portraitFallback
+local portraitModel, portraitBasePivot
+local helperPendingMessage, helperWorkerRunning = nil, false
+local helperLastSpeech, helperLastText = 0, ""
 
 local function buildHeadPortrait(character)
     if not portraitWorld or not portraitCamera then return end
@@ -666,6 +838,7 @@ local function buildHeadPortrait(character)
         if not sourceHead or not sourceHead:IsA("BasePart") then return end
 
         portraitWorld:ClearAllChildren()
+        portraitModel, portraitBasePivot = nil, nil
         local model = Instance.new("Model")
         model.Name = "HeadOnlyPortrait"
 
@@ -737,6 +910,8 @@ local function buildHeadPortrait(character)
         local pivot = model:GetPivot()
         model:PivotTo(CFrame.new(0, 0, 0) * pivot.Rotation)
         model.Parent = portraitWorld
+        portraitModel = model
+        portraitBasePivot = model:GetPivot()
 
         local boxCF, boxSize = model:GetBoundingBox()
         local center = boxCF.Position
@@ -807,32 +982,8 @@ local companionOk, companionError = pcall(function()
     portraitCamera.Parent = portrait
     portrait.CurrentCamera = portraitCamera
 
-    local blink = create("Frame", {
-        Name = "BlinkOverlay",
-        Position = UDim2.new(0.5, -19, 0.43, -2),
-        Size = UDim2.fromOffset(38, 3),
-        BackgroundColor3 = Color3.fromRGB(2, 12, 9),
-        BackgroundTransparency = 0.08,
-        BorderSizePixel = 0,
-        Visible = false,
-        ZIndex = 13
-    }, portrait)
-    corner(blink, 4)
-    helperMouth = text(portrait, "﹏", 12, UDim2.new(0.5, -9, 1, -18), C.green, Enum.Font.GothamBlack)
-    helperMouth.Size = UDim2.fromOffset(18, 15)
-    helperMouth.TextXAlignment = Enum.TextXAlignment.Center
-    helperMouth.ZIndex = 14
-    task.spawn(function()
-        while gui and gui.Parent and blink.Parent do
-            task.wait(math.random(3, 6))
-            if not blink.Parent then break end
-            blink.Visible = true
-            task.wait(0.11)
-            if not blink.Parent then break end
-            blink.Visible = false
-        end
-    end)
-
+    -- The cloned avatar head keeps its original face. No artificial eyes,
+    -- blink bars or mouth are drawn over the portrait.
     local helperName = text(helperPanel, "ZIP COMPANION  /  ONLINE", 9, UDim2.fromOffset(80, 8), C.green, Enum.Font.GothamBlack)
     helperName.Size = UDim2.new(1, -90, 0, 15)
     helperName.ZIndex = 10
@@ -891,34 +1042,62 @@ local helperToggleLines = {
 }
 local function helperTalk(message, speaking, allowRare, force)
     if not helperLine or not helperLine.Parent then return end
+    message = tostring(message or "")
+    if message == "" then return end
+
     local now = os.clock()
-    if not force and now - helperLastSpeech < 0.7 then return end
-    if not force and message == helperLastText and now - helperLastSpeech < 4 then return end
-    helperLastSpeech = now
-    helperLastText = message
+    if not force and message == helperLastText and now - helperLastSpeech < 0.9 then return end
+
     if allowRare ~= false and math.random(1, 100) <= 8 then
         message = helperRareLines[math.random(1, #helperRareLines)]
     end
-    helperSpeechId += 1
-    local speechId = helperSpeechId
-    local chars = {}
-    for _, codepoint in utf8.codes(message) do
-        chars[#chars + 1] = utf8.char(codepoint)
-    end
+    if helperPendingMessage == message then return end
+
+    -- Keep only the newest pending line. The line currently being typed is
+    -- allowed to finish, so rapid tab/toggle clicks cannot corrupt the text.
+    helperPendingMessage = message
+    if helperWorkerRunning then return end
+    helperWorkerRunning = true
+
     task.spawn(function()
-        helperLine.Text = ""
-        if helperMouth and helperMouth.Parent then helperMouth.Text = speaking and "ᴗ" or "﹏" end
-        for i = 1, #chars do
-            if speechId ~= helperSpeechId or not helperLine or not helperLine.Parent then return end
-            helperLine.Text = table.concat(chars, "", 1, i)
-            if helperMouth and helperMouth.Parent then
-                helperMouth.Text = (i % 3 == 0) and "◡" or "ᴗ"
+        while helperPendingMessage and gui and gui.Parent and helperLine and helperLine.Parent do
+            local currentMessage = helperPendingMessage
+            helperPendingMessage = nil
+            helperLastSpeech = os.clock()
+            helperLastText = currentMessage
+
+            local chars = {}
+            for _, codepoint in utf8.codes(currentMessage) do
+                chars[#chars + 1] = utf8.char(codepoint)
             end
-            task.wait(0.022)
+
+            helperLine.Text = ""
+            local elapsed = 0
+            for i = 1, #chars do
+                if not gui or not gui.Parent or not helperLine or not helperLine.Parent then break end
+                helperLine.Text = table.concat(chars, "", 1, i)
+                elapsed += 0.022
+
+                if portraitModel and portraitModel.Parent and portraitBasePivot then
+                    local phase = elapsed * 10
+                    local movement = CFrame.new(0, math.abs(math.sin(phase * 1.3)) * 0.025, 0)
+                        * CFrame.Angles(
+                            math.sin(phase * 0.8) * math.rad(1.8),
+                            math.sin(phase) * math.rad(3.5),
+                            math.sin(phase * 1.15) * math.rad(2.4)
+                        )
+                    pcall(function()
+                        portraitModel:PivotTo(portraitBasePivot * movement)
+                    end)
+                end
+                task.wait(0.022)
+            end
+
+            if portraitModel and portraitModel.Parent and portraitBasePivot then
+                pcall(function() portraitModel:PivotTo(portraitBasePivot) end)
+            end
         end
-        if speechId == helperSpeechId and helperMouth and helperMouth.Parent then
-            helperMouth.Text = "﹏"
-        end
+        helperWorkerRunning = false
     end)
 end
 
@@ -1140,14 +1319,29 @@ info(objects, "Grab Players", "HeftEvent was found, but its argument format is u
 info(objects, "Grab Vehicles", "Requires verified vehicle interaction logic.", "WAIT")
 info(objects, "Grab Buildings", "Requires verified object interaction logic.", "WAIT")
 
+section(visuals, "LIVE OVERLAY")
+espStatusLabel = text(visuals, "ESP: OFF", 10, UDim2.new(), C.muted, Enum.Font.GothamBold)
+espStatusLabel.Size = UDim2.new(1, -4, 0, 20)
+info(visuals, "Enemy ESP labels", "Highlights targets and shows name, distance, current HP and max HP. Uses the Target Range slider.", "LIVE")
+crosshairToggle = toggle(visuals, "Center crosshair", "Displays a small emerald crosshair. It does not aim or move the camera.", function(value)
+    config.crosshairEnabled = value
+    if crosshairFrame then crosshairFrame.Visible = value end
+end)
+fpsToggle = toggle(visuals, "FPS monitor", "Shows a live FPS counter in the menu header.", function(value)
+    config.fpsMonitor = value
+    fpsEnabled = value
+    if fpsLabel then fpsLabel.Visible = value end
+end)
+
 section(visuals, "APPEARANCE")
 info(visuals, "Emerald glass theme", "Dark translucent panels, emerald outlines and soft gradients.", "ON")
 info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.5 — Animated Companion", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6 — Emerald ESP + Motion Companion", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
+info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
 
 section(configPage, "CONFIGURATION")
@@ -1174,6 +1368,8 @@ local function syncConfigValues()
     config.autoApproach = movementAutoApproachToggle and movementAutoApproachToggle.Get() or false
     config.antiStuck = movementAntiStuckToggle and movementAntiStuckToggle.Get() or false
     config.enemyESP = enemyESPToggle and enemyESPToggle.Get() or false
+    config.crosshairEnabled = crosshairToggle and crosshairToggle.Get() or false
+    config.fpsMonitor = fpsToggle and fpsToggle.Get() or false
     config.targetMarkerHeight = getMarkerHeightValue and getMarkerHeightValue() or targetMarkerHeight
     config.targetRange = getRangeValue and getRangeValue() or targetRange
     config.autoLoad = autoLoadToggle and autoLoadToggle.Get() or config.autoLoad
@@ -1195,7 +1391,9 @@ configAction(configPage, "Load settings", "Read the saved configuration. Toggles
         if movementAutoApproachToggle then movementAutoApproachToggle.Set(config.autoApproach) end
         if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
         if enemyESPToggle then enemyESPToggle.Set(config.enemyESP) end
-        configStatusLabel.Text = "Loaded. Slider values apply after reload."
+        if crosshairToggle then crosshairToggle.Set(config.crosshairEnabled) end
+        if fpsToggle then fpsToggle.Set(config.fpsMonitor) end
+        configStatusLabel.Text = "Loaded. Slider values apply now."
         configStatusLabel.TextColor3 = C.green
     else
         configStatusLabel.Text = message
@@ -1207,11 +1405,14 @@ configAction(configPage, "Reset settings", "Restore default values and switch of
     config.autoTarget = false; config.recoveryMonitor = false
     config.autoApproach = false; config.antiStuck = false; config.enemyESP = false
     config.targetMarkerHeight = 4; config.targetRange = 500; config.autoLoad = true
+    config.crosshairEnabled = false; config.fpsMonitor = false
     if autoTargetToggle then autoTargetToggle.Set(false) end
     if recoveryToggle then recoveryToggle.Set(false) end
     if movementAutoApproachToggle then movementAutoApproachToggle.Set(false) end
     if movementAntiStuckToggle then movementAntiStuckToggle.Set(false) end
     if enemyESPToggle then enemyESPToggle.Set(false) end
+    if crosshairToggle then crosshairToggle.Set(false) end
+    if fpsToggle then fpsToggle.Set(false) end
     local saved, saveMessage = saveConfigFile()
     configStatusLabel.Text = saved and "Defaults restored and saved." or "Defaults restored in memory; " .. saveMessage
     configStatusLabel.TextColor3 = C.amber
@@ -1256,6 +1457,8 @@ if config.autoLoad then
     if autoTargetToggle then autoTargetToggle.Set(config.autoTarget) end
     if recoveryToggle then recoveryToggle.Set(config.recoveryMonitor) end
     if movementAntiStuckToggle then movementAntiStuckToggle.Set(config.antiStuck) end
+    if crosshairToggle then crosshairToggle.Set(config.crosshairEnabled) end
+    if fpsToggle then fpsToggle.Set(config.fpsMonitor) end
 end
 
 for index, data in ipairs(tabs) do
@@ -1313,6 +1516,12 @@ keep(UIS.InputChanged:Connect(function(input)
 end))
 keep(UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+end))
+keep(UIS.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        gui.Enabled = not gui.Enabled
+    end
 end))
 
 minimize.MouseButton1Click:Connect(function()
@@ -1387,7 +1596,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.5 loaded")
-print("[ZIP ZIP ZIP HUB] Emerald Safe Companion Edition")
+print("[ZIP ZIP ZIP HUB] v2.6 loaded")
+print("[ZIP ZIP ZIP HUB] Emerald ESP + Motion Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Animated companion initialized")
