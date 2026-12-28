@@ -1293,7 +1293,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.4 — Live ESP Refresh", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.6.4 — Feature Settings", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "UI hotkey", "Press RightShift on PC to hide or show the hub. On touch devices use the header controls.", "INFO")
 info(settings, "Cleanup", "Close the window to stop target tracking, ESP, monitoring and movement loops.", "INFO")
