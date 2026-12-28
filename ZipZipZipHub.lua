@@ -1,5 +1,5 @@
 --[[
-    ZIP ZIP ZIP HUB v1.9
+    ZIP ZIP ZIP HUB v2.2
     EMERALD EDITION
     Giant Battles! | Place ID: 14683282032
 
@@ -562,7 +562,7 @@ outline(contentFrame, C.green, 1, 0.62)
 
 -- v2.0: fail-safe head-only companion. If ViewportFrame is unsupported,
 -- the menu still loads and the dialogue panel falls back to a simple portrait.
-local helperPanel, helperLine, helperMouth, portraitWorld, portraitCamera
+local helperPanel, helperLine, helperMouth, portraitWorld, portraitCamera, portraitFallback
 local function helperTalk(message, speaking)
     if helperLine and helperLine.Parent then helperLine.Text = message end
     if helperMouth and helperMouth.Parent then
@@ -585,18 +585,29 @@ end
 
 local function buildHeadPortrait(character)
     if not portraitWorld or not portraitCamera then return end
-    pcall(function()
+    local ok, err = pcall(function()
         if not character or not character.Parent then return end
         local sourceHead = character:FindFirstChild("Head")
         if not sourceHead or not sourceHead:IsA("BasePart") then return end
+
         portraitWorld:ClearAllChildren()
         local model = Instance.new("Model")
         model.Name = "HeadOnlyPortrait"
+
+        local headWasArchivable = sourceHead.Archivable
+        sourceHead.Archivable = true
         local head = sourceHead:Clone()
+        sourceHead.Archivable = headWasArchivable
+        if not head then error("Head clone returned nil") end
+
+        head.Name = "PortraitHead"
         head.Anchored = true
         head.CanCollide = false
+        head.LocalTransparencyModifier = 0
+        head.Transparency = 0
         head.Parent = model
 
+        -- Keep only accessories attached to the head; never clone the body.
         local headAttachments = {}
         for _, item in ipairs(sourceHead:GetChildren()) do
             if item:IsA("Attachment") then headAttachments[item.Name] = true end
@@ -618,31 +629,54 @@ local function buildHeadPortrait(character)
                     end
                 end
                 if keepAccessory then
+                    local wasArchivable = accessory.Archivable
+                    accessory.Archivable = true
                     local copy = accessory:Clone()
-                    for _, part in ipairs(copy:GetDescendants()) do
-                        if part:IsA("BasePart") then
-                            part.Anchored = true
-                            part.CanCollide = false
-                        elseif part:IsA("Script") or part:IsA("LocalScript") then
-                            part:Destroy()
+                    accessory.Archivable = wasArchivable
+                    if copy then
+                        for _, part in ipairs(copy:GetDescendants()) do
+                            if part:IsA("BasePart") then
+                                part.Anchored = true
+                                part.CanCollide = false
+                                part.LocalTransparencyModifier = 0
+                                part.Transparency = 0
+                            elseif part:IsA("Script") or part:IsA("LocalScript") then
+                                part:Destroy()
+                            end
                         end
+                        copy.Parent = model
                     end
-                    copy.Parent = model
                 end
             end
         end
+
         for _, item in ipairs(model:GetDescendants()) do
             if item:IsA("BasePart") then
                 item.Anchored = true
                 item.CanCollide = false
+                item.LocalTransparencyModifier = 0
             end
         end
+
+        -- Move the isolated head assembly close to the viewport origin.
+        local pivot = model:GetPivot()
+        model:PivotTo(CFrame.new(0, 0, 0) * pivot.Rotation)
         model.Parent = portraitWorld
+
         local boxCF, boxSize = model:GetBoundingBox()
         local center = boxCF.Position
-        local distance = math.max(boxSize.X, boxSize.Y, boxSize.Z) * 2.35
-        portraitCamera.CFrame = CFrame.new(center + Vector3.new(0, 0, -distance), center)
+        local largest = math.max(boxSize.X, boxSize.Y, boxSize.Z, 0.5)
+        local distance = largest * 2.15
+        local front = head.CFrame.LookVector
+        if front.Magnitude < 0.01 then front = Vector3.new(0, 0, -1) end
+        portraitCamera.FieldOfView = 32
+        portraitCamera.CFrame = CFrame.lookAt(center + front.Unit * distance, center)
+        if portraitFallback then portraitFallback.Visible = false end
     end)
+    if not ok then
+        warn("[ZIP HUB] Head portrait build failed: " .. tostring(err))
+        if portraitFallback then portraitFallback.Visible = true end
+    end
 end
 
 local helperPhrases = {
@@ -669,14 +703,36 @@ local companionOk, companionError = pcall(function()
     corner(helperPanel, 11)
     outline(helperPanel, C.green, 1.2, 0.28)
 
+    portraitFallback = create("ImageLabel", {
+        Name = "HeadshotFallback",
+        Position = UDim2.fromOffset(5, 5),
+        Size = UDim2.fromOffset(66, 66),
+        BackgroundColor3 = Color3.fromRGB(5, 30, 21),
+        BackgroundTransparency = 0,
+        Image = "",
+        ScaleType = Enum.ScaleType.Crop,
+        BorderSizePixel = 0,
+        ZIndex = 9
+    }, helperPanel)
+    corner(portraitFallback, 9)
+    task.spawn(function()
+        local ok, image = pcall(function()
+            local content, _ = Players:GetUserThumbnailAsync(Player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+            return content
+        end)
+        if ok and portraitFallback and portraitFallback.Parent then
+            portraitFallback.Image = image
+            portraitFallback.Visible = true
+        end
+    end)
+
     local portrait = create("ViewportFrame", {
         Name = "HeadPortrait",
         Position = UDim2.fromOffset(5, 5),
         Size = UDim2.fromOffset(66, 66),
-        BackgroundColor3 = Color3.fromRGB(5, 30, 21),
-        BackgroundTransparency = 0.08,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
-        ZIndex = 9
+        ZIndex = 10
     }, helperPanel)
     corner(portrait, 9)
     outline(portrait, C.green, 1, 0.35)
@@ -959,7 +1015,7 @@ info(visuals, "Custom background", "Texture ID: 133518391270826", "ON")
 info(visuals, "Responsive layout", "The window scales to the current viewport.", "ON")
 
 section(settings, "HUB SETTINGS")
-info(settings, "Version", "ZIP ZIP ZIP HUB v2.1 — Safe Companion Edition", "READY")
+info(settings, "Version", "ZIP ZIP ZIP HUB v2.2 — Portrait Fix", "READY")
 info(settings, "Game", "Giant Battles! | 14683282032", "INFO")
 info(settings, "Cleanup", "Close the window to stop loops and restore AutoRotate.", "INFO")
 
@@ -1199,7 +1255,7 @@ end
 modeButton("PHONE", "Touch + compact", 22, "PHONE")
 modeButton("PC", "Mouse + keyboard", 190, "PC")
 
-print("[ZIP ZIP ZIP HUB] v2.1 loaded")
+print("[ZIP ZIP ZIP HUB] v2.2 loaded")
 print("[ZIP ZIP ZIP HUB] Emerald Safe Companion Edition")
 print("[ZIP ZIP ZIP HUB] Background: " .. BACKGROUND_ID)
 print("[ZIP ZIP ZIP HUB] Head-only companion initialized")
