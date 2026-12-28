@@ -336,14 +336,8 @@ local function resizeUi()
     local viewport = camera.ViewportSize
     if deviceMode == "PHONE" then
         uiScale.Scale = math.clamp(math.min(viewport.X / 680, viewport.Y / 460), 0.48, 0.92)
-        sidebar.Size = UDim2.fromOffset(142, 326)
-        contentFrame.Position = UDim2.fromOffset(167, 90)
-        contentFrame.Size = UDim2.new(1, -180, 1, -104)
     else
         uiScale.Scale = math.clamp(math.min(viewport.X / 710, viewport.Y / 490), 0.52, 1)
-        sidebar.Size = UDim2.fromOffset(158, 326)
-        contentFrame.Position = UDim2.fromOffset(183, 90)
-        contentFrame.Size = UDim2.new(1, -196, 1, -104)
     end
 end
 resizeUi()
@@ -418,7 +412,7 @@ local sidebar = create("ScrollingFrame", {
     ScrollBarImageColor3 = C.green,
     ScrollingDirection = Enum.ScrollingDirection.Y,
     Active = true,
-    CanvasSize = UDim2.new(0, 0, 0, 365),
+    CanvasSize = UDim2.new(0, 0, 0, 380),
     ZIndex = 2
 }, main)
 corner(sidebar, 12)
@@ -766,7 +760,7 @@ for index, data in ipairs(tabs) do
 end
 selectTab("Combat")
 
-local footer = text(sidebar, "●  SYSTEM READY", 9, UDim2.new(0, 12, 1, -24), C.green, Enum.Font.GothamBold)
+local footer = text(sidebar, "●  SYSTEM READY", 9, UDim2.fromOffset(12, 350), C.green, Enum.Font.GothamBold)
 footer.Size = UDim2.new(1, -20, 0, 15)
 
 -- Dragging starts only on the unused header area, not on the window buttons.
