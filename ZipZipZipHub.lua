@@ -86,6 +86,8 @@ local function disconnect(connection)
     if connection then pcall(function() connection:Disconnect() end) end
 end
 
+local foes
+
 local function removeAlignment()
     -- v1.9: no forced rotation or camera/controller interference.
     currentHumanoid, currentRoot, savedAutoRotate = nil, nil, nil
@@ -178,7 +180,7 @@ end
 -- Read saved values before building sliders and toggles.
 if configStorageAvailable then loadConfigFile() end
 
-local function foes()
+foes = function()
     if not Team or type(Team.foes) ~= "function" then return {} end
     local ok, result = pcall(Team.foes)
     if ok and type(result) == "table" then return result end
