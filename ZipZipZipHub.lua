@@ -689,7 +689,7 @@ local function buildHeadPortrait(character)
     local boxCF, boxSize = model:GetBoundingBox()
     local center = boxCF.Position
     local distance = math.max(boxSize.X, boxSize.Y, boxSize.Z) * 2.35
-    portraitCamera.CFrame = CFrame.new(center + Vector3.new(0, 0, distance), center)
+    portraitCamera.CFrame = CFrame.new(center + Vector3.new(0, 0, -distance), center)
 end
 
 local function helperTalk(message, speaking)
