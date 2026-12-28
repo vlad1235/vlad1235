@@ -53,6 +53,58 @@ local espHighlights = {}
 local espAccumulator = 0
 local espStatusLabel
 
+local approachAccumulator = 0
+local stuckTimer = 0
+local lastJumpAt = 0
+local lastApproachGoal
+local targetRange = 500
+local targetMarkerHeight = 4
+local targetMarkerHighlight
+local targetMarkerBillboard
+local targetMarkerLabel
+local targetMarkerTarget
+local deviceMode = (UIS.TouchEnabled and not UIS.KeyboardEnabled) and "PHONE" or "PC"
+local autoTargetToggle
+local recoveryToggle
+local movementAutoApproachToggle
+local movementAntiStuckToggle
+local enemyESPToggle
+local autoLoadToggle
+local crosshairToggle, fpsToggle
+local getMarkerHeightValue
+local getRangeValue
+local configStatusLabel
+local minimized = false
+local currentHumanoid
+local currentRoot
+local savedAutoRotate
+local align
+local attachment
+local statusLabel
+local godStatusLabel
+local gui
+local crosshairFrame
+local fpsLabel
+local fpsEnabled = false
+local fallbackFoeCache = {}
+local fallbackFoeCacheAt = 0
+
+local function keep(connection)
+    table.insert(connections, connection)
+    return connection
+end
+
+local function disconnect(connection)
+    if connection then pcall(function() connection:Disconnect() end) end
+end
+
+local foes
+
+local function removeAlignment()
+    -- Targeting never changes the camera or forces character rotation.
+    currentHumanoid, currentRoot, savedAutoRotate = nil, nil, nil
+end
+
 local function getModelRoot(model)
     if not model or not model:IsA("Model") then return nil end
     local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -287,34 +339,43 @@ foes = function()
     -- Fallback: if the game's Team module returns nothing usable, scan NPC
     -- models only (never player characters) so ESP/Target Lock still function.
     if #output == 0 then
-        local function addNPC(model)
-            if model and model:IsA("Model") and model.Parent
-                and not Players:GetPlayerFromCharacter(model)
-                and model ~= Player.Character
-                and model:FindFirstChildOfClass("Humanoid")
-                and getModelRoot(model)
-                and not seenModels[model] then
-                seenModels[model] = true
-                output[#output + 1] = model
+        local now = os.clock()
+        if now - fallbackFoeCacheAt < 1 then
+            for _, cached in ipairs(fallbackFoeCache) do
+                if cached and cached.Parent then add(cached) end
             end
-        end
-
-        local containerNames = {"NPCs", "Titans", "Enemies", "Mobs", "Creatures", "Units", "Entities"}
-        for _, containerName in ipairs(containerNames) do
-            local container = Workspace:FindFirstChild(containerName, true)
-            if container then
-                if container:IsA("Model") then addNPC(container) end
-                for _, child in ipairs(container:GetDescendants()) do
-                    if child:IsA("Model") then addNPC(child) end
+        else
+            local function addNPC(model)
+                if model and model:IsA("Model") and model.Parent
+                    and not Players:GetPlayerFromCharacter(model)
+                    and model ~= Player.Character
+                    and model:FindFirstChildOfClass("Humanoid")
+                    and getModelRoot(model)
+                    and not seenModels[model] then
+                    seenModels[model] = true
+                    output[#output + 1] = model
                 end
             end
-        end
 
-        if #output == 0 then
-            for _, child in ipairs(Workspace:GetDescendants()) do
-                if child:IsA("Model") then addNPC(child) end
-                if #output >= 120 then break end
+            local containerNames = {"NPCs", "Titans", "Enemies", "Mobs", "Creatures", "Units", "Entities"}
+            for _, containerName in ipairs(containerNames) do
+                local container = Workspace:FindFirstChild(containerName, true)
+                if container then
+                    if container:IsA("Model") then addNPC(container) end
+                    for _, child in ipairs(container:GetDescendants()) do
+                        if child:IsA("Model") then addNPC(child) end
+                    end
+                end
             end
+
+            if #output == 0 then
+                for _, child in ipairs(Workspace:GetDescendants()) do
+                    if child:IsA("Model") then addNPC(child) end
+                    if #output >= 120 then break end
+                end
+            end
+            fallbackFoeCache = table.clone(output)
+            fallbackFoeCacheAt = now
         end
     end
 
